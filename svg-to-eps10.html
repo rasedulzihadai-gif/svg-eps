@@ -164,6 +164,12 @@
           <circle cx="15" cy="7" r="2" />
           <circle cx="9" cy="17" r="2" />
         </symbol>
+        <symbol id="i-mask" viewBox="0 0 24 24">
+          <path
+            d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"
+          />
+          <circle cx="12" cy="12" r="5" />
+        </symbol>
       </defs>
     </svg>
 
@@ -224,6 +230,17 @@
           >
             <svg class="icon"><use href="#i-code" /></svg><span>SVG editor</span
             ><span class="tiny-badge">NEW</span>
+          </button>
+          <button
+            class="nav-item"
+            id="maskNav"
+            type="button"
+            title="Clipping mask"
+            aria-controls="maskPanel"
+            aria-expanded="false"
+          >
+            <svg class="icon"><use href="#i-mask" /></svg
+            ><span>Clipping mask</span><span class="tiny-badge">NEW</span>
           </button>
           <button
             class="nav-item"
@@ -378,6 +395,18 @@
                   </div>
                   <div class="editor-actions">
                     <button
+                      class="button secondary mask-trigger"
+                      id="maskButton"
+                      type="button"
+                      title="Clipping mask"
+                      aria-label="Clipping mask"
+                      aria-expanded="false"
+                      aria-controls="maskPanel"
+                    >
+                      <svg class="icon"><use href="#i-mask" /></svg
+                      ><span>Mask</span>
+                    </button>
+                    <button
                       class="icon-button"
                       id="copySvg"
                       type="button"
@@ -449,6 +478,24 @@
                       alt="Preview of orbit-mark.svg"
                       draggable="false"
                     />
+                    <svg
+                      class="mask-overlay"
+                      id="maskOverlay"
+                      aria-hidden="true"
+                      preserveAspectRatio="xMidYMid meet"
+                      hidden
+                    >
+                      <rect
+                        id="maskOutlineRect"
+                        vector-effect="non-scaling-stroke"
+                        hidden
+                      ></rect>
+                      <ellipse
+                        id="maskOutlineEllipse"
+                        vector-effect="non-scaling-stroke"
+                        hidden
+                      ></ellipse>
+                    </svg>
                   </div>
                   <div class="stage-empty" id="stageEmpty" hidden>
                     <div class="empty-art">
@@ -472,6 +519,147 @@
                     ><span class="stage-vector"><i></i> Vector artwork</span>
                   </div>
                 </div>
+                <section
+                  class="mask-panel"
+                  id="maskPanel"
+                  role="dialog"
+                  aria-modal="false"
+                  aria-label="Clipping mask controls"
+                  tabindex="-1"
+                  hidden
+                >
+                  <div class="mask-panel-heading">
+                    <div>
+                      <span class="section-kicker">SHAPE YOUR ARTWORK</span>
+                      <h3>Clipping mask<span>.</span></h3>
+                    </div>
+                    <button
+                      class="icon-button"
+                      id="closeMask"
+                      type="button"
+                      title="Cancel changes (Esc)"
+                      aria-label="Close clipping mask"
+                    >
+                      <svg class="icon"><use href="#i-x" /></svg>
+                    </button>
+                  </div>
+                  <p>
+                    Keep what’s inside the shape. Changes preview live and are
+                    saved when you apply.
+                  </p>
+                  <div class="mask-shapes" role="group" aria-label="Mask shape">
+                    <button
+                      type="button"
+                      data-mask-shape="rectangle"
+                      aria-pressed="false"
+                    >
+                      <svg class="icon" viewBox="0 0 24 24">
+                        <rect x="4" y="5" width="16" height="14" rx="1" /></svg
+                      ><span>Rectangle</span></button
+                    ><button
+                      type="button"
+                      data-mask-shape="ellipse"
+                      class="active"
+                      aria-pressed="true"
+                    >
+                      <svg class="icon" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="8" /></svg
+                      ><span>Ellipse</span></button
+                    ><button
+                      type="button"
+                      data-mask-shape="rounded"
+                      aria-pressed="false"
+                    >
+                      <svg class="icon" viewBox="0 0 24 24">
+                        <rect x="4" y="5" width="16" height="14" rx="5" /></svg
+                      ><span>Rounded</span>
+                    </button>
+                  </div>
+                  <div class="mask-fields">
+                    <label for="maskX"
+                      >X
+                      <div class="input-shell">
+                        <input id="maskX" type="number" step="1" /><span
+                          >px</span
+                        >
+                      </div></label
+                    ><label for="maskY"
+                      >Y
+                      <div class="input-shell">
+                        <input id="maskY" type="number" step="1" /><span
+                          >px</span
+                        >
+                      </div></label
+                    ><label for="maskWidth"
+                      >Width
+                      <div class="input-shell">
+                        <input
+                          id="maskWidth"
+                          type="number"
+                          min="1"
+                          step="1"
+                        /><span>px</span>
+                      </div></label
+                    ><label for="maskHeight"
+                      >Height
+                      <div class="input-shell">
+                        <input
+                          id="maskHeight"
+                          type="number"
+                          min="1"
+                          step="1"
+                        /><span>px</span>
+                      </div></label
+                    >
+                  </div>
+                  <label
+                    class="mask-radius"
+                    id="maskRadiusField"
+                    for="maskRadius"
+                    hidden
+                    >Corner radius
+                    <div class="input-shell">
+                      <input
+                        id="maskRadius"
+                        type="number"
+                        min="0"
+                        step="1"
+                      /><span>px</span>
+                    </div></label
+                  >
+                  <label class="switch-row mask-invert"
+                    ><span
+                      >Invert mask
+                      <small>Keep the area outside the shape.</small></span
+                    ><input id="maskInvert" type="checkbox" /><span
+                      class="switch"
+                      aria-hidden="true"
+                    ></span
+                  ></label>
+                  <div class="mask-panel-actions">
+                    <button
+                      class="text-button"
+                      id="resetMask"
+                      type="button"
+                      title="Reset to the default mask shape and position"
+                    >
+                      Reset</button
+                    ><button
+                      class="text-button mask-remove"
+                      id="removeMask"
+                      type="button"
+                      disabled
+                    >
+                      Remove mask</button
+                    ><button
+                      class="button primary"
+                      id="applyMask"
+                      type="button"
+                    >
+                      <svg class="icon"><use href="#i-check" /></svg>Apply mask
+                    </button>
+                  </div>
+                </section>
                 <div
                   class="code-pane"
                   id="codePane"
@@ -936,8 +1124,8 @@
         <div>
           <strong>02. Make it yours</strong>
           <p>
-            Choose an export preset, color mode, and size. EPS and JPG are
-            selected by default.
+            Choose an export preset, color mode, and size. Use the Mask tool to
+            clip artwork to a shape. EPS and JPG are selected by default.
           </p>
         </div>
         <div>
@@ -956,10 +1144,11 @@
         <div><span>Close a dialog / exit full screen</span><kbd>Esc</kbd></div>
       </div>
       <p class="dialog-note">
-        <svg class="icon"><use href="#i-info" /></svg>Text, masks, filters, and
-        raster images are not exported to EPS. Convert text to outlines in your
-        design editor first. CMYK is a simple conversion, not a color-managed
-        workflow.
+        <svg class="icon"><use href="#i-info" /></svg>Vector clipping paths and
+        simple black/white masks are supported. Soft or gradient masks, filters,
+        text, and raster images are not exported to EPS. Convert text to
+        outlines in your design editor first. CMYK is a simple conversion, not a
+        color-managed workflow.
       </p>
     </dialog>
 

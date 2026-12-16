@@ -319,7 +319,9 @@ test(
     });
     assert.equal(
       await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
+        () =>
+          document.documentElement.scrollWidth <=
+          document.documentElement.clientWidth,
       ),
       true,
     );
@@ -336,6 +338,26 @@ test(
     );
     await page.click("#previewTab");
     assert.equal(await page.$eval("#previewPane", (e) => e.hidden), false);
+    await page.click("#maskButton");
+    await page.click('[data-mask-shape="rounded"]');
+    assert.equal(await page.$eval("#maskPanel", (e) => e.hidden), false);
+    assert.equal(
+      await page.$eval("#maskPanel", (e) => e.scrollHeight === e.clientHeight),
+      true,
+    );
+    assert.equal(
+      await page.$eval("#applyMask", (e) => {
+        const r = e.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight;
+      }),
+      true,
+    );
+    assert.equal(
+      await page.$eval("#maskOverlay", (e) => e.hasAttribute("hidden")),
+      false,
+    );
+    await page.click("#applyMask");
+    assert.equal(await page.$eval("#maskPanel", (e) => e.hidden), true);
     assert.deepEqual(errors, []);
     await context.close();
   },
@@ -365,6 +387,270 @@ test(
     assert.match(result.eps, /%%EOF/);
     assert.equal(result.shapes, 1);
     assert(result.warnings.some((w) => w.includes("<text>")));
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "clipping mask editor previews, applies, and removes a mask",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    await page.click("#maskButton");
+    assert.equal(await page.$eval("#maskPanel", (e) => e.hidden), false);
+    assert.equal(await value(page, "#maskWidth"), "256");
+    assert.equal(
+      await page.$eval("#maskOverlay", (e) => e.hasAttribute("hidden")),
+      false,
+    );
+    assert.equal(
+      await page.$eval("#maskOutlineEllipse", (e) => e.hasAttribute("hidden")),
+      false,
+    );
+    assert.match(
+      decodeURIComponent(await page.$eval("#artImage", (e) => e.src)),
+      /clipPath/,
+    );
+    const original = await value(page, "#svgCode");
+    await input(page, "#maskWidth", "120");
+    await page.click("#closeMask");
+    assert.equal(await value(page, "#svgCode"), original);
+    assert.equal(
+      await page.$eval("#maskOverlay", (e) => e.hasAttribute("hidden")),
+      true,
+    );
+    await page.click("#maskButton");
+    assert.equal(await value(page, "#maskWidth"), "256");
+    await page.click('[data-mask-shape="rounded"]');
+    assert.equal(
+      await page.$eval("#maskOutlineRect", (e) => e.hasAttribute("hidden")),
+      false,
+    );
+    assert.equal(
+      await page.$eval("#maskOutlineEllipse", (e) => e.hasAttribute("hidden")),
+      true,
+    );
+    await input(page, "#maskX", "100");
+    await input(page, "#maskY", "100");
+    await input(page, "#maskWidth", "200");
+    await input(page, "#maskHeight", "160");
+    await input(page, "#maskRadius", "20");
+    await page.click("#applyMask");
+    assert.equal(await page.$eval("#maskPanel", (e) => e.hidden), true);
+    assert.equal(
+      await page.$eval("#maskButton", (e) => e.classList.contains("active")),
+      true,
+    );
+    const applied = await page.evaluate(() =>
+      VectorConverter.getClippingMask(document.querySelector("#svgCode").value),
+    );
+    assert.equal(applied.shape, "rounded");
+    assert.equal(applied.width, 200);
+    assert.equal(applied.height, 160);
+    assert.equal(applied.radius, 20);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          VectorConverter.convertSvg(
+            document.querySelector("#svgCode").value,
+            "masked.svg",
+            {},
+          ).stats.clips,
+      ),
+      1,
+    );
+    await page.click("#maskButton");
+    assert.equal(await page.$eval("#removeMask", (e) => e.disabled), false);
+    await page.click("#resetMask");
+    assert.equal(await value(page, "#maskWidth"), "256");
+    assert.equal(
+      await page.$eval('[data-mask-shape="ellipse"]', (e) =>
+        e.getAttribute("aria-pressed"),
+      ),
+      "true",
+    );
+    await page.click("#removeMask");
+    assert.equal(
+      await page.evaluate(() =>
+        VectorConverter.getClippingMask(
+          document.querySelector("#svgCode").value,
+        ),
+      ),
+      null,
+    );
+    assert.equal(
+      await page.$eval("#maskButton", (e) => e.classList.contains("active")),
+      false,
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "clipping masks affect raster previews and can be inverted",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const pixels = await page.evaluate(async (source) => {
+      const options = { shape: "ellipse", x: 20, y: 10, width: 80, height: 60 };
+      const normal = VectorConverter.applyClippingMask(source, options);
+      const inverted = VectorConverter.applyClippingMask(source, {
+        ...options,
+        invert: true,
+      });
+      const sample = async (text, x, y) => {
+        const canvas = await VectorConverter.renderCanvas(
+          text,
+          [0, 0, 120, 80],
+          120,
+          80,
+          null,
+        );
+        return [...canvas.getContext("2d").getImageData(x, y, 1, 1).data];
+      };
+      return {
+        outside: await sample(normal, 0, 0),
+        inside: await sample(normal, 60, 40),
+        invertedOutside: await sample(inverted, 0, 0),
+        invertedInside: await sample(inverted, 60, 40),
+        eps: VectorConverter.convertSvg(inverted, "mask.svg", {}).eps,
+      };
+    }, simple);
+    assert.equal(pixels.outside[3], 0);
+    assert.deepEqual(pixels.inside, [255, 0, 0, 255]);
+    assert.deepEqual(pixels.invertedOutside, [255, 0, 0, 255]);
+    assert.equal(pixels.invertedInside[3], 0);
+    assert.match(pixels.eps, /eoclip/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "object-bounding-box clipping paths support groups and use references",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="100"><defs><rect id="piece" width="0.5" height="1"/><clipPath id="clip" clipPathUnits="objectBoundingBox"><g transform="translate(.25 0)"><use href="#piece"/></g></clipPath></defs><rect x="10" y="20" width="100" height="50" fill="red" clip-path="url(#clip)"/></svg>';
+      const output = VectorConverter.convertSvg(source, "object.svg", {});
+      const curve =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><clipPath id="box" clipPathUnits="objectBoundingBox"><rect width="1" height="1"/></clipPath></defs><path d="M10 20 C10 100 90 100 90 20 Z" clip-path="url(#box)" fill="red"/></svg>';
+      const curved = VectorConverter.convertSvg(curve, "curve.svg", {});
+      return {
+        eps: output.eps,
+        clips: output.stats.clips,
+        warnings: output.warnings,
+        curved: curved.eps,
+      };
+    });
+    assert.equal(result.clips, 1);
+    assert.match(result.eps, /35 80 moveto/);
+    assert.match(result.eps, /clip/);
+    assert.match(
+      result.curved,
+      /10 80 moveto\n90 80 lineto\n90 20 lineto\n10 20 lineto\nclosepath\nclip/,
+    );
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "simple black and white SVG masks export as vector clipping paths",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(async () => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><mask id="hole"><rect width="100" height="100" fill="white"/><circle cx="50" cy="50" r="20" fill="black"/></mask></defs><rect width="100" height="100" fill="red" mask="url(#hole)"/></svg>';
+      const output = VectorConverter.convertSvg(source, "mask.svg", {});
+      const canvas = await VectorConverter.renderCanvas(
+        source,
+        [0, 0, 100, 100],
+        100,
+        100,
+        null,
+      );
+      return {
+        eps: output.eps,
+        masks: output.stats.masks,
+        warnings: output.warnings,
+        corner: [...canvas.getContext("2d").getImageData(0, 0, 1, 1).data],
+        center: [...canvas.getContext("2d").getImageData(50, 50, 1, 1).data],
+      };
+    });
+    assert.equal(result.masks, 1);
+    assert.match(result.eps, /eoclip/);
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(result.corner, [255, 0, 0, 255]);
+    assert.equal(result.center[3], 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "unsupported soft SVG masks warn instead of failing conversion",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><linearGradient id="fade"><stop stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><mask id="soft"><rect width="100" height="100" fill="url(#fade)"/></mask></defs><rect width="100" height="100" fill="red" mask="url(#soft)"/></svg>';
+      const output = VectorConverter.convertSvg(source, "soft.svg", {});
+      return { masks: output.stats.masks, warnings: output.warnings };
+    });
+    assert.equal(result.masks, 0);
+    assert(result.warnings.some((w) => w.includes("Complex SVG masks")));
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "mask edits preserve existing SVG IDs and binary alpha masks",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><rect id="vectorforge-clipping-mask" width="10" height="10"/></defs><rect width="100" height="100" fill="red"/></svg>';
+      const first = VectorConverter.applyClippingMask(source, {
+        shape: "rectangle",
+        x: 10,
+        y: 10,
+        width: 50,
+        height: 50,
+      });
+      const second = VectorConverter.applyClippingMask(first, {
+        shape: "ellipse",
+        x: 20,
+        y: 20,
+        width: 30,
+        height: 30,
+      });
+      const restored = VectorConverter.removeClippingMask(second);
+      const alpha =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><style>.alpha { mask-type: alpha; }</style><mask id="alpha" class="alpha"><rect width="100" height="100" fill="black"/></mask></defs><rect width="100" height="100" fill="red" mask="url(#alpha)"/></svg>';
+      return {
+        first: VectorConverter.getClippingMask(first),
+        second: VectorConverter.getClippingMask(second),
+        restored,
+        alpha: VectorConverter.convertSvg(alpha, "alpha.svg", {}),
+      };
+    });
+    assert.equal(result.first.id, "vectorforge-clipping-mask-2");
+    assert.equal(result.second.id, result.first.id);
+    assert.equal(result.second.shape, "ellipse");
+    assert.match(result.restored, /id="vectorforge-clipping-mask"/);
+    assert.doesNotMatch(result.restored, /data-vectorforge-mask/);
+    assert.equal(result.alpha.stats.masks, 1);
+    assert.deepEqual(result.alpha.warnings, []);
     assert.deepEqual(errors, []);
     await context.close();
   },
