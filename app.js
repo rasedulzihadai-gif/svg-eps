@@ -99,7 +99,10 @@
     previewToken = 0,
     codeTimer,
     toastTimer,
-    editorTab = "preview";
+    editorTab = "preview",
+    maskDraft = null,
+    maskBase = null,
+    maskExisting = false;
   let conversionQueue = Promise.resolve();
   let history = safeRead(STORAGE.history, []);
   if (!Array.isArray(history)) history = [];
@@ -348,6 +351,7 @@
     $("#expandEditor").setAttribute("aria-label", $("#expandEditor").title);
   }
   function setTab(tab, focus = false) {
+    if (tab === "code" && !$("#maskPanel").hidden) closeMaskPanel(true);
     editorTab = tab;
     const preview = tab === "preview";
     $("#previewPane").hidden = !preview;
@@ -372,6 +376,176 @@
     $("#liveLabel").title = message || "Live preview";
     $("#liveLabel").classList.toggle("invalid", !!message);
   }
+  function updateMaskButton() {
+    const record = active();
+    let applied = false;
+    if (record) {
+      try {
+        applied = !!C.getClippingMask(record.source, record.meta?.vb);
+      } catch (_) {}
+    }
+    const open = !$("#maskPanel").hidden;
+    $("#maskButton").disabled = !record;
+    $("#maskButton").classList.toggle("active", applied || open);
+    $("#maskButton").setAttribute("aria-expanded", open);
+    $("#maskButton").title = applied ? "Edit clipping mask" : "Clipping mask";
+    $("#maskNav").setAttribute("aria-expanded", open);
+  }
+  function maskViewBox() {
+    const record = active();
+    return (
+      record?.meta?.vb ||
+      (record ? C.inspectSvg(record.source).vb : [0, 0, 300, 150])
+    );
+  }
+  function updateMaskControls() {
+    if (!maskDraft) return;
+    for (const [key, id] of Object.entries({
+      x: "maskX",
+      y: "maskY",
+      width: "maskWidth",
+      height: "maskHeight",
+      radius: "maskRadius",
+    })) {
+      const input = $("#" + id),
+        value = Math.round(maskDraft[key] * 100) / 100;
+      if (input.value === "" || Number(input.value) !== value)
+        input.value = value;
+    }
+    $("#maskInvert").checked = maskDraft.invert;
+    $("#maskRadiusField").hidden = maskDraft.shape !== "rounded";
+    $$("[data-mask-shape]").forEach((b) => {
+      const chosen = b.dataset.maskShape === maskDraft.shape;
+      b.classList.toggle("active", chosen);
+      b.setAttribute("aria-pressed", chosen);
+    });
+    $("#removeMask").disabled = !maskExisting;
+  }
+  function updateMaskOverlay(vb) {
+    const overlay = $("#maskOverlay"),
+      rect = $("#maskOutlineRect"),
+      ellipse = $("#maskOutlineEllipse");
+    if (!maskDraft || $("#maskPanel").hidden) {
+      overlay.setAttribute("hidden", "");
+      return;
+    }
+    overlay.setAttribute("viewBox", vb.join(" "));
+    overlay.removeAttribute("hidden");
+    const round = maskDraft.shape === "ellipse";
+    rect.toggleAttribute("hidden", round);
+    ellipse.toggleAttribute("hidden", !round);
+    if (round) {
+      ellipse.setAttribute("cx", maskDraft.x + maskDraft.width / 2);
+      ellipse.setAttribute("cy", maskDraft.y + maskDraft.height / 2);
+      ellipse.setAttribute("rx", maskDraft.width / 2);
+      ellipse.setAttribute("ry", maskDraft.height / 2);
+    } else {
+      rect.setAttribute("x", maskDraft.x);
+      rect.setAttribute("y", maskDraft.y);
+      rect.setAttribute("width", maskDraft.width);
+      rect.setAttribute("height", maskDraft.height);
+      rect.setAttribute(
+        "rx",
+        maskDraft.shape === "rounded" ? maskDraft.radius : 0,
+      );
+      rect.setAttribute(
+        "ry",
+        maskDraft.shape === "rounded" ? maskDraft.radius : 0,
+      );
+    }
+  }
+  function showMaskPreview() {
+    if (!maskDraft || !maskBase) return;
+    try {
+      const vb = maskViewBox(),
+        source = C.applyClippingMask(maskBase, maskDraft, vb);
+      $("#artImage").src = previewUrl(source, { vb });
+      $("#artImage").hidden = false;
+      $("#stageArt").hidden = false;
+      $("#stageEmpty").hidden = true;
+      setEditorError("");
+      $("#liveLabel").title = "Clipping mask preview";
+      updateMaskOverlay(vb);
+    } catch (e) {
+      $("#maskOverlay").setAttribute("hidden", "");
+      setEditorError(e.message || "The clipping mask could not be previewed.");
+    }
+  }
+  function openMaskPanel() {
+    flushEditor();
+    const record = active();
+    if (!record) {
+      toast("Add SVG artwork before creating a clipping mask.");
+      return;
+    }
+    if (!$("#maskPanel").hidden) {
+      closeMaskPanel(true);
+      return;
+    }
+    try {
+      const meta = C.inspectSvg(record.source),
+        existing = C.getClippingMask(record.source, meta.vb);
+      maskBase = record.source;
+      maskExisting = !!existing;
+      maskDraft = C.maskOptions(existing || {}, meta.vb);
+      $("#maskPanel").hidden = false;
+      setTab("preview");
+      updateMaskControls();
+      updateMaskButton();
+      showMaskPreview();
+      $("#maskPanel").focus({ preventScroll: true });
+      if (window.matchMedia("(max-width: 520px)").matches)
+        $("#editorCard").scrollIntoView({ block: "start", behavior: "auto" });
+    } catch (e) {
+      toast(e.message || "This SVG cannot be masked.");
+    }
+  }
+  function closeMaskPanel(restore = true, focus = false) {
+    if ($("#maskPanel").hidden) return;
+    $("#maskPanel").hidden = true;
+    $("#maskOverlay").setAttribute("hidden", "");
+    maskDraft = null;
+    maskBase = null;
+    maskExisting = false;
+    updateMaskButton();
+    if (restore) updatePreview();
+    if (focus) $("#maskButton").focus({ preventScroll: true });
+  }
+  function updateMaskDraft(key, value) {
+    if (!maskDraft) return;
+    maskDraft = C.maskOptions({ ...maskDraft, [key]: value }, maskViewBox());
+    updateMaskControls();
+    showMaskPreview();
+  }
+  function applyMask() {
+    if (!maskDraft || !maskBase) return;
+    try {
+      const source = C.applyClippingMask(maskBase, maskDraft, maskViewBox());
+      closeMaskPanel(false);
+      markEdited(source);
+      $("#svgCode").value = source;
+      setLines();
+      updateMaskButton();
+      toast("Clipping mask applied.");
+    } catch (e) {
+      toast(e.message || "Could not apply the clipping mask.");
+    }
+  }
+  function removeMask() {
+    const record = active();
+    if (!record) return;
+    try {
+      const source = C.removeClippingMask(record.source);
+      closeMaskPanel(false);
+      markEdited(source);
+      $("#svgCode").value = source;
+      setLines();
+      updateMaskButton();
+      toast("Clipping mask removed.");
+    } catch (e) {
+      toast(e.message || "Could not remove the clipping mask.");
+    }
+  }
   function updatePreview() {
     const record = active(),
       token = ++previewToken;
@@ -381,6 +555,7 @@
     $("#copySvg").disabled = !record;
     $("#downloadSvg").disabled = !record;
     $("#resetCode").disabled = !record;
+    updateMaskButton();
     if (!record) {
       $("#editorName").textContent = "No artwork selected";
       $("#editorSub").textContent = "Add an SVG to get started";
@@ -419,8 +594,10 @@
       $("#artImage").hidden = true;
       setEditorError(e.message || "This SVG could not be previewed.");
     }
+    if (maskDraft && !$("#maskPanel").hidden) showMaskPreview();
   }
   function setActive(id, focusCode = false) {
+    closeMaskPanel(false);
     activeId = id;
     const record = active();
     $("#svgCode").value = record ? record.source : "";
@@ -1095,6 +1272,7 @@
   }
   function openPage(page) {
     const historyPage = page === "history";
+    if (historyPage) closeMaskPanel(true);
     $("#workspacePage").hidden = historyPage;
     $("#historyPage").hidden = !historyPage;
     $("#workspaceNav").classList.toggle("active", !historyPage);
@@ -1201,6 +1379,60 @@
   $("#editorNav").addEventListener("click", () => {
     openPage("workspace");
     setTab("code", true);
+  });
+  $("#maskButton").addEventListener("click", openMaskPanel);
+  $("#maskNav").addEventListener("click", () => {
+    openPage("workspace");
+    if (!active()) addSample();
+    openMaskPanel();
+  });
+  $("#closeMask").addEventListener("click", () => closeMaskPanel(true, true));
+  $("#applyMask").addEventListener("click", applyMask);
+  $("#removeMask").addEventListener("click", removeMask);
+  $("#resetMask").addEventListener("click", () => {
+    maskDraft = C.maskOptions({}, maskViewBox());
+    updateMaskControls();
+    showMaskPreview();
+  });
+  $$("[data-mask-shape]").forEach((b) =>
+    b.addEventListener("click", () =>
+      updateMaskDraft("shape", b.dataset.maskShape),
+    ),
+  );
+  for (const [key, id] of Object.entries({
+    x: "maskX",
+    y: "maskY",
+    width: "maskWidth",
+    height: "maskHeight",
+    radius: "maskRadius",
+  })) {
+    $("#" + id).addEventListener("input", (e) => {
+      const n = Number(e.target.value);
+      if (
+        e.target.value !== "" &&
+        Number.isFinite(n) &&
+        ((key !== "width" && key !== "height") || n > 0)
+      )
+        updateMaskDraft(key, n);
+    });
+    $("#" + id).addEventListener("blur", (e) => {
+      if (maskDraft) e.target.value = Math.round(maskDraft[key] * 100) / 100;
+    });
+  }
+  $("#maskInvert").addEventListener("change", (e) =>
+    updateMaskDraft("invert", e.target.checked),
+  );
+  document.addEventListener("click", (e) => {
+    if (
+      !$("#maskPanel").hidden &&
+      !$("#maskPanel").contains(e.target) &&
+      !$("#maskButton").contains(e.target) &&
+      !$("#maskNav").contains(e.target) &&
+      !$("#previewPane").contains(e.target) &&
+      !$(".editor-footer").contains(e.target) &&
+      !$("#expandEditor").contains(e.target)
+    )
+      closeMaskPanel(true);
   });
   $("#expandEditor").addEventListener("click", () => toggleExpand());
   $("#zoomOut").addEventListener("click", () => setZoom(zoom - 25));
@@ -1358,7 +1590,11 @@
       e.preventDefault();
       openDialog("helpDialog");
     } else if (e.key === "Escape") {
-      if (!$("dialog[open]") && $("#editorCard").classList.contains("expanded"))
+      if (!$("#maskPanel").hidden) closeMaskPanel(true, true);
+      else if (
+        !$("dialog[open]") &&
+        $("#editorCard").classList.contains("expanded")
+      )
         toggleExpand(false);
     }
   });

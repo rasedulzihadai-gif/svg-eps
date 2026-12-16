@@ -15,13 +15,16 @@ Open `http://localhost:3000`. The static `index.html` and `svg-to-eps10.html` en
 
 - Drag and drop or select multiple SVG files; paste SVG into the workspace.
 - Live SVG source editor, preview, zoom, background controls, copy, reset, and SVG download.
+- Non-destructive clipping masks: rectangle, ellipse, or rounded shapes with editable bounds and invert; masks are stored in SVG and preserved in EPS/PNG/JPG exports.
 - EPS, JPG, PNG, and SVG export; transparent PNG and individual or batch ZIP downloads.
 - Stock marketplace, print-ready, and web/UI presets; save custom presets locally.
 - RGB and simple CMYK conversion, EPS compatibility options, sizing, and minimum file-size controls.
 - Searchable/filterable queue, file selection, error handling, and retry.
 - Local conversion history with reopen, dark/light themes, and keyboard shortcuts.
 
-EPS export supports vector paths and basic shapes, gradients, clips, and common SVG styles. Text, raster images, masks, and filters are not exported to EPS; convert text to outlines in your editor first. CMYK is a simple conversion, not a color-managed workflow. JPG previews are flattened onto white; PNG can preserve transparency. The app does not provide accounts, cloud sync, or AI generation.
+Open **Mask** in the artwork editor to preview a rectangle, ellipse, or rounded clipping shape. Edit its position and size in SVG viewBox units, invert it, then choose **Apply mask** to save it or **Remove mask** to restore the artwork. **Reset** returns to the default shape and position; closing the panel or pressing Escape discards unapplied changes.
+
+EPS export supports vector paths and basic shapes, gradients, clipping paths (including object-bounding-box clips), simple black/white SVG masks, and common SVG styles. Soft or gradient masks, filters, text, and raster images are not exported to EPS; convert text to outlines in your editor first. CMYK is a simple conversion, not a color-managed workflow. JPG previews are flattened onto white; PNG can preserve transparency. The app does not provide accounts, cloud sync, or AI generation.
 
 ## Tests
 

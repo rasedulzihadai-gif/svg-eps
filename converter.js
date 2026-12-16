@@ -2,6 +2,8 @@
 (() => {
   "use strict";
   const XLINK = "http://www.w3.org/1999/xlink";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const MASK_MARKER = "data-vectorforge-mask";
   const GSTEPS = 64; // blend steps used to expand gradients
   const f3 = (n) => String(+n.toFixed(3));
   const f4 = (n) => String(+n.toFixed(4));
@@ -471,14 +473,64 @@
     let x0 = Infinity,
       y0 = Infinity,
       x1 = -Infinity,
-      y1 = -Infinity;
-    for (const s of segs)
-      for (let i = 1; i < s.length; i += 2) {
-        x0 = Math.min(x0, s[i]);
-        x1 = Math.max(x1, s[i]);
-        y0 = Math.min(y0, s[i + 1]);
-        y1 = Math.max(y1, s[i + 1]);
+      y1 = -Infinity,
+      x = 0,
+      y = 0,
+      sx = 0,
+      sy = 0;
+    const point = (px, py) => {
+      x0 = Math.min(x0, px);
+      x1 = Math.max(x1, px);
+      y0 = Math.min(y0, py);
+      y1 = Math.max(y1, py);
+    };
+    const extrema = (p0, p1, p2, p3) => {
+      const a = -p0 + 3 * p1 - 3 * p2 + p3,
+        b = 2 * (p0 - 2 * p1 + p2),
+        c = p1 - p0,
+        out = [];
+      const roots = [];
+      if (Math.abs(a) < 1e-12) {
+        if (Math.abs(b) > 1e-12) roots.push(-c / b);
+      } else {
+        const d = b * b - 4 * a * c;
+        if (d >= 0) {
+          const q = Math.sqrt(d);
+          roots.push((-b + q) / (2 * a), (-b - q) / (2 * a));
+        }
       }
+      for (const t of roots)
+        if (t > 0 && t < 1) {
+          const u = 1 - t;
+          out.push(
+            u * u * u * p0 +
+              3 * u * u * t * p1 +
+              3 * u * t * t * p2 +
+              t * t * t * p3,
+          );
+        }
+      return out;
+    };
+    for (const s of segs) {
+      if (s[0] === "M") {
+        x = sx = s[1];
+        y = sy = s[2];
+        point(x, y);
+      } else if (s[0] === "L") {
+        x = s[1];
+        y = s[2];
+        point(x, y);
+      } else if (s[0] === "C") {
+        point(s[5], s[6]);
+        extrema(x, s[1], s[3], s[5]).forEach((v) => point(v, y));
+        extrema(y, s[2], s[4], s[6]).forEach((v) => point(x, v));
+        x = s[5];
+        y = s[6];
+      } else if (s[0] === "Z") {
+        x = sx;
+        y = sy;
+      }
+    }
     return { x0, y0, x1, y1 };
   }
   function psPath(segs) {
@@ -523,6 +575,7 @@
     "stop-color",
     "stop-opacity",
     "mask",
+    "mask-type",
     "filter",
   ];
   const PROPS = INHERIT.concat(NONINH);
@@ -572,7 +625,7 @@
   /* ============================================================
    SVG -> EPS
    ============================================================ */
-  function parseSvgText(text) {
+  function parseSvgText(text, sanitize = true) {
     text = String(text || "").replace(/^\uFEFF/, "");
     let doc = new DOMParser().parseFromString(text, "image/svg+xml");
     if (doc.querySelector("parsererror")) {
@@ -585,6 +638,7 @@
     }
     if (doc.documentElement.localName !== "svg")
       throw new Error("No <svg> root element found.");
+    if (!sanitize) return doc;
     doc.querySelectorAll("script, foreignObject").forEach((e) => e.remove());
     doc.querySelectorAll("*").forEach((e) => {
       [...e.attributes].forEach((a) => {
@@ -649,16 +703,230 @@
       vb,
       shapes,
       gradients: root.querySelectorAll("linearGradient, radialGradient").length,
+      clips: root.querySelectorAll("clipPath").length,
+      masks: root.querySelectorAll("mask").length,
       text: !!root.querySelector("text"),
       images: !!root.querySelector("image"),
     };
+  }
+
+  function svgNode(doc, name) {
+    return doc.documentElement.namespaceURI
+      ? doc.createElementNS(doc.documentElement.namespaceURI, name)
+      : doc.createElement(name);
+  }
+  function svgString(doc) {
+    if (!doc.documentElement.getAttribute("xmlns"))
+      doc.documentElement.setAttribute("xmlns", SVG_NS);
+    return new XMLSerializer().serializeToString(doc.documentElement);
+  }
+  function maskOptions(options = {}, vb = [0, 0, 300, 150]) {
+    const number = (v, fallback) =>
+      v !== null && v !== "" && Number.isFinite(Number(v))
+        ? Number(v)
+        : fallback;
+    const width = Math.max(1, number(options.width, vb[2] * 0.8));
+    const height = Math.max(1, number(options.height, vb[3] * 0.8));
+    const shape = ["rectangle", "ellipse", "rounded"].includes(options.shape)
+      ? options.shape
+      : "ellipse";
+    return {
+      shape,
+      x: number(options.x, vb[0] + (vb[2] - width) / 2),
+      y: number(options.y, vb[1] + (vb[3] - height) / 2),
+      width,
+      height,
+      radius: Math.max(
+        0,
+        Math.min(
+          Math.min(width, height) / 2,
+          number(options.radius, Math.min(width, height) * 0.16),
+        ),
+      ),
+      invert: !!options.invert,
+    };
+  }
+  function getClippingMask(text, vbOverride) {
+    const doc = parseSvgText(text, false);
+    const clip = doc.querySelector(`clipPath[${MASK_MARKER}="clip"]`);
+    const group = doc.querySelector(`g[${MASK_MARKER}="content"]`);
+    if (!clip || !group) return null;
+    const vb = vbOverride || inspectSvg(text).vb;
+    const read = (name) => clip.getAttribute("data-vectorforge-" + name);
+    const options = maskOptions(
+      {
+        shape: read("shape"),
+        x: read("x"),
+        y: read("y"),
+        width: read("width"),
+        height: read("height"),
+        radius: read("radius"),
+        invert: read("invert") === "true",
+      },
+      vb,
+    );
+    return { ...options, id: clip.getAttribute("id") };
+  }
+  function maskSegments(options) {
+    if (options.shape === "ellipse")
+      return ellipseSegs(
+        options.x + options.width / 2,
+        options.y + options.height / 2,
+        options.width / 2,
+        options.height / 2,
+      );
+    return rectSegs(
+      options.x,
+      options.y,
+      options.width,
+      options.height,
+      options.shape === "rounded" ? options.radius : 0,
+      options.shape === "rounded" ? options.radius : 0,
+    );
+  }
+  function svgPath(segs) {
+    return segs
+      .map((s) => {
+        if (s[0] === "M" || s[0] === "L")
+          return s[0] + s.slice(1).map(f3).join(" ");
+        if (s[0] === "C") return "C" + s.slice(1).map(f3).join(" ");
+        return "Z";
+      })
+      .join(" ");
+  }
+  function uniqueMaskId(doc) {
+    const ids = new Set(
+      [...doc.querySelectorAll("[id]")].map((e) => e.getAttribute("id")),
+    );
+    let id = "vectorforge-clipping-mask",
+      n = 2;
+    while (ids.has(id)) id = "vectorforge-clipping-mask-" + n++;
+    return id;
+  }
+  function applyClippingMask(text, options = {}, vbOverride) {
+    const doc = parseSvgText(text, false),
+      root = doc.documentElement;
+    const vb = vbOverride || inspectSvg(text).vb,
+      value = maskOptions(options, vb);
+    let clip = doc.querySelector(`clipPath[${MASK_MARKER}="clip"]`);
+    let group = doc.querySelector(`g[${MASK_MARKER}="content"]`);
+    if (clip && !group) {
+      clip.remove();
+      clip = null;
+    }
+    if (!clip) {
+      let defs = [...root.children].find((e) => e.localName === "defs");
+      if (!defs) {
+        defs = svgNode(doc, "defs");
+        defs.setAttribute("data-vectorforge-mask-defs", "true");
+        root.prepend(defs);
+      }
+      clip = svgNode(doc, "clipPath");
+      clip.setAttribute("id", uniqueMaskId(doc));
+      clip.setAttribute(MASK_MARKER, "clip");
+      defs.append(clip);
+    }
+    if (!clip.getAttribute("id")) clip.setAttribute("id", uniqueMaskId(doc));
+    clip.setAttribute("clipPathUnits", "userSpaceOnUse");
+    for (const key of [
+      "shape",
+      "x",
+      "y",
+      "width",
+      "height",
+      "radius",
+      "invert",
+    ])
+      clip.setAttribute("data-vectorforge-" + key, String(value[key]));
+    clip.replaceChildren();
+    if (value.invert) {
+      const path = svgNode(doc, "path");
+      path.setAttribute(
+        "d",
+        svgPath(
+          rectSegs(vb[0], vb[1], vb[2], vb[3], 0, 0).concat(
+            maskSegments(value),
+          ),
+        ),
+      );
+      path.setAttribute("clip-rule", "evenodd");
+      path.setAttribute("fill-rule", "evenodd");
+      clip.append(path);
+    } else if (value.shape === "ellipse") {
+      const ellipse = svgNode(doc, "ellipse");
+      ellipse.setAttribute("cx", value.x + value.width / 2);
+      ellipse.setAttribute("cy", value.y + value.height / 2);
+      ellipse.setAttribute("rx", value.width / 2);
+      ellipse.setAttribute("ry", value.height / 2);
+      clip.append(ellipse);
+    } else {
+      const rect = svgNode(doc, "rect");
+      rect.setAttribute("x", value.x);
+      rect.setAttribute("y", value.y);
+      rect.setAttribute("width", value.width);
+      rect.setAttribute("height", value.height);
+      if (value.shape === "rounded") {
+        rect.setAttribute("rx", value.radius);
+        rect.setAttribute("ry", value.radius);
+      }
+      clip.append(rect);
+    }
+    if (!group) {
+      group = svgNode(doc, "g");
+      group.setAttribute(MASK_MARKER, "content");
+      const definitions = new Set([
+        "defs",
+        "title",
+        "desc",
+        "metadata",
+        "style",
+        "script",
+        "symbol",
+        "clipPath",
+        "mask",
+        "linearGradient",
+        "radialGradient",
+        "pattern",
+        "marker",
+        "filter",
+      ]);
+      [...root.childNodes].forEach((node) => {
+        if (node.nodeType === 1 && !definitions.has(node.localName))
+          group.append(node);
+        else if (node.nodeType === 3 && node.textContent.trim())
+          group.append(node);
+      });
+      root.append(group);
+    }
+    group.setAttribute("clip-path", `url(#${clip.getAttribute("id")})`);
+    return svgString(doc);
+  }
+  function removeClippingMask(text) {
+    const doc = parseSvgText(text, false),
+      group = doc.querySelector(`g[${MASK_MARKER}="content"]`),
+      clip = doc.querySelector(`clipPath[${MASK_MARKER}="clip"]`);
+    if (!group && !clip) return text;
+    if (group) {
+      [...group.childNodes].forEach((node) => group.before(node));
+      group.remove();
+    }
+    if (clip) {
+      const defs = clip.parentElement;
+      clip.remove();
+      if (
+        defs?.getAttribute("data-vectorforge-mask-defs") === "true" &&
+        !defs.children.length
+      )
+        defs.remove();
+    }
+    return svgString(doc);
   }
 
   function convertSvg(text, name, opts = {}) {
     const doc = parseSvgText(text);
     const root = doc.documentElement;
     const warn = new Set();
-    const stats = { shapes: 0, gradients: 0 };
+    const stats = { shapes: 0, gradients: 0, clips: 0, masks: 0 };
 
     /* --- artboard --- */
     let vb = null;
@@ -1072,37 +1340,280 @@
       return null;
     }
 
-    function buildClip(ce, m) {
-      if (ce.getAttribute("clipPathUnits") === "objectBoundingBox") {
+    function unionBounds(a, b) {
+      if (!a) return b;
+      if (!b) return a;
+      return {
+        x0: Math.min(a.x0, b.x0),
+        y0: Math.min(a.y0, b.y0),
+        x1: Math.max(a.x1, b.x1),
+        y1: Math.max(a.y1, b.y1),
+      };
+    }
+    function transformBounds(b, m) {
+      if (!b) return null;
+      const p = [
+        [b.x0, b.y0],
+        [b.x1, b.y0],
+        [b.x1, b.y1],
+        [b.x0, b.y1],
+      ].map(([x, y]) => app(m, x, y));
+      return {
+        x0: Math.min(...p.map((v) => v[0])),
+        y0: Math.min(...p.map((v) => v[1])),
+        x1: Math.max(...p.map((v) => v[0])),
+        y1: Math.max(...p.map((v) => v[1])),
+      };
+    }
+    function elementBounds(e, seen = new Set()) {
+      if (!e || seen.has(e) || ownStyle(e).display === "none") return null;
+      seen.add(e);
+      const tag = e.localName;
+      if (
+        [
+          "defs",
+          "clipPath",
+          "mask",
+          "linearGradient",
+          "radialGradient",
+          "pattern",
+          "style",
+          "title",
+          "desc",
+          "metadata",
+          "marker",
+          "filter",
+          "script",
+          "foreignObject",
+        ].includes(tag)
+      )
+        return null;
+      const shape = shapeSegs(e, tag);
+      if (shape?.length) return bboxOf(shape);
+      if (tag === "use") {
+        const h = hrefOf(e),
+          target = h[0] === "#" ? ids[h.slice(1)] : null;
+        if (!target) return null;
+        const b = elementBounds(target, new Set(seen));
+        return transformBounds(
+          b,
+          mul(
+            [1, 0, 0, 1, numAttr(e, "x"), numAttr(e, "y")],
+            parseTransform(target.getAttribute("transform")),
+          ),
+        );
+      }
+      if (tag === "image") {
+        const x = numAttr(e, "x"),
+          y = numAttr(e, "y"),
+          w = numAttr(e, "width"),
+          h = numAttr(e, "height");
+        return w > 0 && h > 0 ? { x0: x, y0: y, x1: x + w, y1: y + h } : null;
+      }
+      let bounds = null;
+      for (const child of e.children) {
+        const b = elementBounds(child, new Set(seen));
+        if (b)
+          bounds = unionBounds(
+            bounds,
+            transformBounds(b, parseTransform(child.getAttribute("transform"))),
+          );
+      }
+      return bounds;
+    }
+    function bboxMatrix(b) {
+      if (!b || b.x1 <= b.x0 || b.y1 <= b.y0) return null;
+      return [b.x1 - b.x0, 0, 0, b.y1 - b.y0, b.x0, b.y0];
+    }
+    function collectClip(ce, m, bounds, mode = "clip") {
+      const units =
+        ce.getAttribute(
+          mode === "mask" ? "maskContentUnits" : "clipPathUnits",
+        ) || "userSpaceOnUse";
+      let cm = m;
+      if (units === "objectBoundingBox") {
+        const bm = bboxMatrix(bounds);
+        if (!bm) {
+          warn.add(
+            "An object-bounding-box clipping mask could not determine the artwork bounds and was ignored.",
+          );
+          return undefined;
+        }
+        cm = mul(cm, bm);
+      }
+      cm = mul(cm, parseTransform(ce.getAttribute("transform")));
+      let region = null;
+      if (
+        mode === "mask" &&
+        ["x", "y", "width", "height"].some((a) => ce.hasAttribute(a))
+      ) {
+        const regionUnits = ce.getAttribute("maskUnits") || "objectBoundingBox",
+          object = regionUnits === "objectBoundingBox";
+        const length = (attr, fallback, base) => {
+          const raw = ce.getAttribute(attr);
+          if (raw === null) return fallback;
+          const value = parseFloat(raw);
+          if (!Number.isFinite(value)) return fallback;
+          if (raw.trim().endsWith("%"))
+            return (value / 100) * (object ? 1 : base);
+          return value;
+        };
+        const x = length("x", object ? -0.1 : vb[0] - vb[2] * 0.1, vb[2]);
+        const y = length("y", object ? -0.1 : vb[1] - vb[3] * 0.1, vb[3]);
+        const w = length("width", object ? 1.2 : vb[2] * 1.2, vb[2]);
+        const h = length("height", object ? 1.2 : vb[3] * 1.2, vb[3]);
+        if (w > 0 && h > 0) {
+          const rm = object ? bboxMatrix(bounds) : IDM;
+          if (rm) region = xformSegs(rectSegs(x, y, w, h, 0, 0), mul(m, rm));
+        }
+      }
+      const paths = [],
+        hidden = [];
+      let eo = false,
+        unsupported = false;
+      function visit(
+        node,
+        matrix,
+        inheritedRule = "nonzero",
+        inheritedOpacity = 1,
+        inheritedFill = "black",
+        depth = 0,
+        seen = new Set(),
+        inheritedFillOpacity = 1,
+      ) {
+        if (depth > 60 || seen.has(node)) return;
+        seen = new Set(seen);
+        seen.add(node);
+        const own = ownStyle(node),
+          tag = node.localName;
+        if (
+          own.display === "none" ||
+          own.visibility === "hidden" ||
+          own.visibility === "collapse"
+        )
+          return;
+        let mm = mul(matrix, parseTransform(node.getAttribute("transform")));
+        const rule = own["clip-rule"] || inheritedRule;
+        const fill =
+          own.fill && own.fill !== "inherit" ? own.fill : inheritedFill;
+        const parsedFillOpacity = parseFloat(own["fill-opacity"]);
+        const fillOpacity = isNaN(parsedFillOpacity)
+          ? inheritedFillOpacity
+          : clamp01(parsedFillOpacity);
+        let opacity = inheritedOpacity;
+        if (own.opacity !== undefined) {
+          const n = parseFloat(own.opacity);
+          if (!isNaN(n)) opacity *= clamp01(n);
+        }
+        if (tag === "use") {
+          const h = hrefOf(node),
+            target = h[0] === "#" ? ids[h.slice(1)] : null;
+          if (target)
+            visit(
+              target,
+              mul(mm, [1, 0, 0, 1, numAttr(node, "x"), numAttr(node, "y")]),
+              rule,
+              opacity,
+              fill,
+              depth + 1,
+              seen,
+              fillOpacity,
+            );
+          return;
+        }
+        if (["g", "a", "symbol", "svg", "clipPath", "mask"].includes(tag)) {
+          for (const child of node.children)
+            visit(child, mm, rule, opacity, fill, depth + 1, seen, fillOpacity);
+          return;
+        }
+        const shape = shapeSegs(node, tag);
+        if (!shape?.length) return;
+        if (own["clip-path"] && own["clip-path"] !== "none") {
+          warn.add(
+            "Nested clipping paths inside a clipping mask are not supported and were ignored.",
+          );
+        }
+        if (rule === "evenodd") eo = true;
+        const segs = xformSegs(shape, mm);
+        if (mode === "clip") {
+          paths.push(segs);
+          return;
+        }
+        const type = (ownStyle(ce)["mask-type"] || "luminance")
+          .trim()
+          .toLowerCase();
+        const stroke =
+          own.stroke && own.stroke !== "none"
+            ? resolvePaint(own.stroke, own)
+            : null;
+        if (stroke) {
+          unsupported = true;
+          return;
+        }
+        const paint = resolvePaint(fill, own);
+        if (!paint || paint.grad) {
+          if (fill !== "none") unsupported = true;
+          return;
+        }
+        const alpha = clamp01((paint.c.a ?? 1) * fillOpacity * opacity);
+        const luminance =
+          (paint.c.r * 0.2126 + paint.c.g * 0.7152 + paint.c.b * 0.0722) / 255;
+        const value = type === "alpha" ? alpha : luminance * alpha;
+        if (value >= 0.99) paths.push(segs);
+        else if (value <= 0.01) hidden.push(segs);
+        else unsupported = true;
+      }
+      for (const child of ce.children)
+        visit(
+          child,
+          cm,
+          ownStyle(ce)["clip-rule"] || "nonzero",
+          1,
+          ownStyle(ce).fill || "black",
+        );
+      if (unsupported) {
         warn.add(
-          'clipPathUnits="objectBoundingBox" is not supported; that clip was ignored.',
+          "Complex SVG masks (soft opacity, gradients, or strokes) are not supported and were ignored.",
         );
         return undefined;
       }
-      const cm = mul(m, parseTransform(ce.getAttribute("transform")));
-      let segs = [],
-        eo = false;
-      for (const ch of ce.children) {
-        const tag = ch.localName;
-        const cs = ownStyle(ch);
-        if (cs.display === "none") continue;
-        let cmm = mul(cm, parseTransform(ch.getAttribute("transform")));
-        let target = ch,
-          ttag = tag;
-        if (tag === "use") {
-          const h = hrefOf(ch);
-          const t = h[0] === "#" ? ids[h.slice(1)] : null;
-          if (!t) continue;
-          cmm = mul(cmm, [1, 0, 0, 1, numAttr(ch, "x"), numAttr(ch, "y")]);
-          target = t;
-          ttag = t.localName;
-          cmm = mul(cmm, parseTransform(t.getAttribute("transform")));
+      if (mode === "mask" && hidden.length && !paths.length)
+        return { segs: [], eo: false, region };
+      if (mode === "mask" && hidden.length) {
+        const intersects = (a, b) =>
+          a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+        const contains = (a, b) =>
+          a.x0 <= b.x0 + 0.01 &&
+          a.y0 <= b.y0 + 0.01 &&
+          a.x1 >= b.x1 - 0.01 &&
+          a.y1 >= b.y1 - 0.01;
+        const revealBounds = paths.map(bboxOf),
+          hideBounds = hidden.map(bboxOf);
+        const overlapping =
+          revealBounds.some((a, i) =>
+            revealBounds.slice(i + 1).some((b) => intersects(a, b)),
+          ) ||
+          hideBounds.some((a, i) =>
+            hideBounds.slice(i + 1).some((b) => intersects(a, b)),
+          );
+        const outside = hideBounds.some(
+          (h) => !revealBounds.some((r) => contains(r, h)),
+        );
+        if (overlapping || outside) {
+          warn.add(
+            "Complex overlapping SVG masks are not supported and were ignored.",
+          );
+          return undefined;
         }
-        const s = shapeSegs(target, ttag);
-        if (s && s.length) segs = segs.concat(xformSegs(s, cmm));
-        if ((cs["clip-rule"] || "") === "evenodd") eo = true;
+        eo = true;
       }
-      return { segs, eo };
+      return { segs: paths.concat(hidden).flat(), eo, region };
+    }
+    function buildClip(ce, m, bounds) {
+      return collectClip(ce, m, bounds, "clip");
+    }
+    function buildMask(me, m, bounds) {
+      return collectClip(me, m, bounds, "mask");
     }
 
     function drawShape(e, tag, inh, m, op) {
@@ -1255,8 +1766,6 @@
         ].includes(tag)
       )
         return;
-      if (own.mask && own.mask !== "none")
-        warn.add("Masks are not supported and were ignored.");
       if (own.filter && own.filter !== "none")
         warn.add(
           "Filters/effects (blur, shadows…) are not supported and were ignored.",
@@ -1272,21 +1781,47 @@
       }
 
       let clipped = false;
-      const cpv = own["clip-path"];
+      const cpv = own["clip-path"],
+        maskValue = own.mask;
+      const bounds =
+        (cpv && cpv !== "none") || (maskValue && maskValue !== "none")
+          ? elementBounds(e)
+          : null;
+      const applyClip = (cl, kind) => {
+        if (!cl) return;
+        if (!clipped) {
+          emit("gsave");
+          clipped = true;
+        }
+        if (cl.region?.length) {
+          emit(psPath(cl.region));
+          emit("clip");
+          emit("newpath");
+        }
+        if (cl.segs.length) emit(psPath(cl.segs));
+        else emit("newpath");
+        emit(cl.eo ? "eoclip" : "clip");
+        emit("newpath");
+        if (kind === "mask") stats.masks++;
+        else stats.clips++;
+      };
       if (cpv && cpv !== "none") {
         const id = urlId(cpv),
           ce = id && ids[id];
-        if (ce && ce.localName === "clipPath") {
-          const cl = buildClip(ce, m);
-          if (cl === null || (cl && !cl.segs.length)) return; // clipped away entirely
-          if (cl) {
-            emit("gsave");
-            emit(psPath(cl.segs));
-            emit(cl.eo ? "eoclip" : "clip");
-            emit("newpath");
-            clipped = true;
-          }
-        }
+        if (ce?.localName === "clipPath")
+          applyClip(buildClip(ce, m, bounds), "clip");
+        else if (id)
+          warn.add(
+            "A clipping path reference could not be found and was ignored.",
+          );
+      }
+      if (maskValue && maskValue !== "none") {
+        const id = urlId(maskValue),
+          me = id && ids[id];
+        if (me?.localName === "mask")
+          applyClip(buildMask(me, m, bounds), "mask");
+        else if (id)
+          warn.add("A mask reference could not be found and was ignored.");
       }
       depth++;
       const s2 = { m, inh, op };
@@ -1720,6 +2255,10 @@
     convertSvg,
     parseSvgText,
     inspectSvg,
+    maskOptions,
+    getClippingMask,
+    applyClippingMask,
+    removeClippingMask,
     svgDataUrl,
     renderCanvas,
     canvasBlob,
