@@ -655,3 +655,205 @@ test(
     await context.close();
   },
 );
+
+test(
+  "EPS preserves SVG backgrounds and flattens transparency onto black",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" style="background:#000"><rect x="10" y="10" width="20" height="20" fill="white" opacity="0.5"/></svg>';
+      const css = VectorConverter.convertSvg(source, "black.svg", {});
+      const transparent = VectorConverter.convertSvg(
+        source,
+        "transparent.svg",
+        { epsBackground: "transparent" },
+      );
+      const explicit = VectorConverter.convertSvg(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect x="10" y="10" width="20" height="20" fill="white" opacity="50%"/></svg>',
+        "explicit.svg",
+        { epsBackground: "black" },
+      );
+      return { css, transparent, explicit };
+    });
+    assert.deepEqual(result.css.background, {
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 1,
+      source: "svg",
+    });
+    assert.match(
+      result.css.eps,
+      /0 0 0 setrgbcolor\nnewpath 0 0 moveto 120 0 lineto 120 80 lineto 0 80 lineto closepath fill/,
+    );
+    assert.match(result.css.eps, /0\.5 0\.5 0\.5 setrgbcolor/);
+    assert(result.css.warnings.some((w) => w.includes("EPS background")));
+    assert.equal(result.transparent.background, null);
+    assert.doesNotMatch(
+      result.transparent.eps,
+      /0 0 0 setrgbcolor\nnewpath 0 0 moveto 120 0 lineto 120 80 lineto 0 80 lineto closepath fill/,
+    );
+    assert.match(result.transparent.eps, /1 1 1 setrgbcolor/);
+    assert.deepEqual(result.explicit.background, {
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 1,
+      source: "setting",
+    });
+    assert.match(result.explicit.eps, /0\.5 0\.5 0\.5 setrgbcolor/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "percentage SVG backgrounds and clipping geometry use the viewport",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="100%" height="100%" fill="#000"/><rect x="10" y="10" width="20" height="20" fill="white" opacity="0.5"/></svg>';
+      const clip =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="100"><defs><clipPath id="clip" clipPathUnits="objectBoundingBox"><rect width="50%" height="100%"/></clipPath></defs><rect x="10" y="20" width="100" height="50" fill="red" clip-path="url(#clip)"/></svg>';
+      const output = VectorConverter.convertSvg(source, "percent.svg", {}),
+        clipped = VectorConverter.convertSvg(clip, "clip.svg", {});
+      return { output, clipped };
+    });
+    assert.deepEqual(result.output.background, {
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 1,
+      source: "rect",
+    });
+    assert.match(
+      result.output.eps,
+      /0 80 moveto\n120 80 lineto\n120 0 lineto\n0 0 lineto\nclosepath\nfill/,
+    );
+    assert.match(result.output.eps, /0\.5 0\.5 0\.5 setrgbcolor/);
+    assert.match(
+      result.clipped.eps,
+      /10 80 moveto\n60 80 lineto\n60 30 lineto\n10 30 lineto\nclosepath\nclip/,
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "EPS preview bitmap follows the selected background and clears SVG CSS when overridden",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(async () => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" style="background:#fff"><rect x="10" y="10" width="20" height="20" fill="red"/></svg>';
+      const info = VectorConverter.convertSvg(source, "preview.svg", {
+        epsBackground: "black",
+      });
+      const canvas = await VectorConverter.renderCanvas(
+        source,
+        info.vb,
+        120,
+        80,
+        null,
+        true,
+      );
+      const preview = VectorConverter.addEpsPreview(
+        info.eps,
+        canvas,
+        info,
+        10000,
+        info.background,
+      );
+      const header = preview.eps.match(
+        /%%BeginPreview: (\d+) (\d+) (\d+) (\d+)/,
+      );
+      const data = preview.eps
+        .split("%%BeginPreview:")[1]
+        .split("%%EndPreview")[0]
+        .split("\n")
+        .slice(1)
+        .filter((l) => l.startsWith("% "));
+      return {
+        background: info.background,
+        corner: [...canvas.getContext("2d").getImageData(0, 0, 1, 1).data],
+        header: header && header.slice(1).map(Number),
+        lines: data.length,
+        first: data[0].slice(2, 4),
+        maxLine: Math.max(...data.map((l) => l.length)),
+      };
+    });
+    assert.deepEqual(result.background, {
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 1,
+      source: "setting",
+    });
+    assert.deepEqual(result.corner, [0, 0, 0, 0]);
+    assert.equal(result.header[2], 8);
+    assert.equal(result.header[3], result.lines);
+    assert.equal(result.first, "00");
+    assert(result.maxLine <= 130);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "EPS background controls persist and custom color is available",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    await select(page, "#epsbackground", "black");
+    await page.reload({ waitUntil: "networkidle0" });
+    assert.equal(await value(page, "#epsbackground"), "black");
+    await select(page, "#epsbackground", "custom");
+    assert.equal(await page.$eval("#epsColorField", (e) => e.hidden), false);
+    await input(page, "#epscolor", "#123456");
+    assert.equal(await text(page, "#epsColorValue"), "#123456");
+    await page.reload({ waitUntil: "networkidle0" });
+    assert.equal(await value(page, "#epsbackground"), "custom");
+    assert.equal(await value(page, "#epscolor"), "#123456");
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "EPS export uses the selected black background for its preview bitmap",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    await select(page, "#epsbackground", "black");
+    await input(page, "#minpx", "100");
+    await page.evaluate(() => {
+      const original = VectorConverter.addEpsPreview;
+      VectorConverter.addEpsPreview = (...args) => {
+        window.epsPreviewCall = {
+          background: args[4],
+          corner: [...args[1].getContext("2d").getImageData(0, 0, 1, 1).data],
+        };
+        return original(...args);
+      };
+    });
+    await page.click("#convertButton");
+    await waitStatus(page);
+    const call = await page.evaluate(() => window.epsPreviewCall);
+    assert.deepEqual(call.background, {
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 1,
+      source: "setting",
+    });
+    assert.deepEqual(call.corner, [0, 0, 0, 0]);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);

@@ -3929,3 +3929,39 @@ a {
     background: var(--panel);
   }
 }
+/* EPS background is an export setting, separate from the canvas preview. */
+.eps-background-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+.eps-background-row.custom {
+  grid-template-columns: minmax(0, 1fr) 90px;
+}
+.eps-color-field {
+  min-width: 0;
+}
+.color-input {
+  padding: 0 5px;
+  gap: 4px;
+}
+.color-input input[type="color"] {
+  width: 23px;
+  height: 21px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.color-input input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.color-input input[type="color"]::-webkit-color-swatch {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.color-input > span {
+  font-size: 7px;
+}
+#epsBackgroundHint {
+  line-height: 1.45;
+}
