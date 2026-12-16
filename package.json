@@ -1,0 +1,16 @@
+{
+  "name": "vectorforge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A private SVG to EPS conversion workspace.",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@sparticuz/chromium": "131.0.1",
+    "puppeteer-core": "23.11.1"
+  }
+}

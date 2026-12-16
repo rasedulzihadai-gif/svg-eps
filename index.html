@@ -1,1418 +1,1049 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VectorForge — SVG to EPS converter</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<style>
-  :root {
-    color-scheme: light;
-    --canvas: #f7f7f5;
-    --surface: #ffffff;
-    --surface-subtle: #fbfbfa;
-    --ink: #171816;
-    --ink-soft: #646660;
-    --ink-faint: #90928b;
-    --line: #e7e8e3;
-    --line-strong: #d9dcd5;
-    --accent: #0f6b57;
-    --accent-deep: #0b5848;
-    --accent-soft: #eaf5f1;
-    --ok: #087a4b;
-    --ok-bg: #eaf7f0;
-    --warn: #9a5d09;
-    --warn-bg: #fff5df;
-    --bad: #b42318;
-    --bad-bg: #fff0ee;
-    --shadow: 0 1px 2px rgba(23, 24, 22, .025), 0 12px 32px rgba(23, 24, 22, .035);
-  }
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101411" />
+    <meta
+      name="description"
+      content="A private, browser-based SVG to EPS workspace with live editing, batch conversion and export presets."
+    />
+    <title>VectorForge — SVG to EPS Studio</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%237ee5ad'/%3E%3Cpath d='m9 27 8-15 5 10 4-7 5 12M9 27h22' fill='none' stroke='%23101713' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <link
+      rel="preload"
+      href="assets/manrope-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script>
+      try {
+        const t = localStorage.getItem("vectorforge.theme");
+        if (t === "light" || t === "dark")
+          document.documentElement.dataset.theme = t;
+      } catch (_) {}
+    </script>
+    <script src="converter.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <symbol id="i-logo" viewBox="0 0 24 24">
+          <path d="m3 18 6-12 4 8 3-5 5 9M3 18h18" />
+        </symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24">
+          <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+          <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+          <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+          <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+        </symbol>
+        <symbol id="i-history" viewBox="0 0 24 24">
+          <path d="M3 11a9 9 0 1 1 2.7 7M3 11V5m0 6h6m3-4v5l3 2" />
+        </symbol>
+        <symbol id="i-layers" viewBox="0 0 24 24">
+          <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" />
+        </symbol>
+        <symbol id="i-code" viewBox="0 0 24 24">
+          <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18" />
+        </symbol>
+        <symbol id="i-help" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2m0 3h.01" />
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24">
+          <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" />
+          <path
+            d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1h.2a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"
+          />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 24 24">
+          <path d="m9 18 6-6-6-6" />
+        </symbol>
+        <symbol id="i-down" viewBox="0 0 24 24">
+          <path d="m6 9 6 6 6-6" />
+        </symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24">
+          <path
+            d="M12 16V4m0 0L7 9m5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+          />
+        </symbol>
+        <symbol id="i-file" viewBox="0 0 24 24">
+          <path
+            d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm0 0v6h6M8 14h8m-8 4h6"
+          />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 24 24">
+          <path d="m5 12 4 4L19 6" />
+        </symbol>
+        <symbol id="i-x" viewBox="0 0 24 24">
+          <path d="m6 6 12 12M18 6 6 18" />
+        </symbol>
+        <symbol id="i-download" viewBox="0 0 24 24">
+          <path
+            d="M12 3v12m0 0 5-5m-5 5-5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+          />
+        </symbol>
+        <symbol id="i-arrow" viewBox="0 0 24 24">
+          <path d="M4 12h15m0 0-6-6m6 6-6 6" />
+        </symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24">
+          <path d="M12 5v14M5 12h14" />
+        </symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24">
+          <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
+        </symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24">
+          <rect x="8" y="8" width="12" height="12" rx="2" />
+          <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+        </symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path
+            d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+          />
+        </symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24">
+          <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />
+        </symbol>
+        <symbol id="i-search" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="m16 16 4 4" />
+        </symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24">
+          <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />
+        </symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24">
+          <path
+            d="M20 11a8 8 0 0 0-14-5L3 9m0 0V4m0 5h5m-4 4a8 8 0 0 0 14 5l3-3m0 0v5m0-5h-5"
+          />
+        </symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24">
+          <path
+            d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+          />
+        </symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24">
+          <path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z" />
+          <path d="m9 12 2 2 4-4" />
+        </symbol>
+        <symbol id="i-info" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5m0-8h.01" />
+        </symbol>
+        <symbol id="i-spark" viewBox="0 0 24 24">
+          <path
+            d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"
+          />
+        </symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24">
+          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="2.5" />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24">
+          <path d="M4 6h16M4 12h16M4 18h16" />
+        </symbol>
+        <symbol id="i-more" viewBox="0 0 24 24">
+          <circle cx="5" cy="12" r="1" />
+          <circle cx="12" cy="12" r="1" />
+          <circle cx="19" cy="12" r="1" />
+        </symbol>
+        <symbol id="i-command" viewBox="0 0 24 24">
+          <path
+            d="M8 8H5.5A2.5 2.5 0 1 1 8 5.5V18a2.5 2.5 0 1 1-2.5-2.5H18a2.5 2.5 0 1 1-2.5 2.5V6a2.5 2.5 0 1 1 2.5 2.5H8Z"
+          />
+        </symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24">
+          <path d="M4 7h9m4 0h3M4 17h3m4 0h9" />
+          <circle cx="15" cy="7" r="2" />
+          <circle cx="9" cy="17" r="2" />
+        </symbol>
+      </defs>
+    </svg>
 
-  * { box-sizing: border-box; }
-  html { background: var(--canvas); }
-  body {
-    min-width: 320px;
-    margin: 0;
-    background: var(--canvas);
-    color: var(--ink);
-    font: 14px/1.5 Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
-  }
-  button, input, select { font: inherit; }
-  button { cursor: pointer; }
-  button:focus-visible, input:focus-visible, select:focus-visible, .drop:focus-visible {
-    outline: 3px solid rgba(15, 107, 87, .22);
-    outline-offset: 2px;
-  }
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#workspace" aria-label="VectorForge home"
+          ><span class="brand-mark"
+            ><svg class="icon"><use href="#i-logo" /></svg></span
+          ><span class="brand-word"
+            >Vector<span>Forge<span class="brand-period">.</span></span></span
+          ></a
+        >
+        <div class="workspace-switch">
+          <span class="workspace-avatar">V</span>
+          <div>
+            <strong>Personal workspace</strong><span>Local workspace</span>
+          </div>
+          <svg class="icon"><use href="#i-down" /></svg>
+        </div>
+        <span class="nav-caption">WORKSPACE</span>
+        <nav class="nav-list">
+          <button
+            class="nav-item active"
+            id="workspaceNav"
+            type="button"
+            aria-current="page"
+            title="Workspace"
+          >
+            <svg class="icon"><use href="#i-grid" /></svg><span>Workspace</span
+            ><span class="nav-indicator"></span>
+          </button>
+          <button
+            class="nav-item"
+            id="historyNav"
+            type="button"
+            title="History"
+          >
+            <svg class="icon"><use href="#i-history" /></svg><span>History</span
+            ><span class="nav-count" id="historyCount">0</span>
+          </button>
+          <button
+            class="nav-item"
+            id="presetsNav"
+            type="button"
+            title="Export presets"
+          >
+            <svg class="icon"><use href="#i-layers" /></svg
+            ><span>Export presets</span>
+          </button>
+        </nav>
+        <span class="nav-caption tools-caption">TOOLS</span>
+        <nav class="nav-list">
+          <button
+            class="nav-item"
+            id="editorNav"
+            type="button"
+            title="SVG editor"
+          >
+            <svg class="icon"><use href="#i-code" /></svg><span>SVG editor</span
+            ><span class="tiny-badge">NEW</span>
+          </button>
+          <button
+            class="nav-item"
+            id="guideNav"
+            type="button"
+            title="Help and shortcuts"
+          >
+            <svg class="icon"><use href="#i-help" /></svg
+            ><span>Help &amp; shortcuts</span>
+          </button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="privacy-card">
+            <span class="privacy-icon"
+              ><svg class="icon"><use href="#i-shield" /></svg
+            ></span>
+            <div>
+              <strong>Private by design.</strong>
+              <p>Your files never leave<br />your browser.</p>
+            </div>
+            <span class="privacy-dot"></span>
+          </div>
+          <button
+            class="nav-item settings-nav"
+            id="settingsNav"
+            type="button"
+            title="Settings"
+          >
+            <svg class="icon"><use href="#i-settings" /></svg
+            ><span>Settings</span>
+          </button>
+          <div class="sidebar-footer">
+            <span class="guest-avatar">G</span>
+            <div>
+              <strong>Guest workspace</strong><span>No account needed</span>
+            </div>
+            <span class="online-dot" title="Local mode"></span>
+          </div>
+        </div>
+      </aside>
 
-  .wrap { width: min(1160px, calc(100% - 48px)); margin: 0 auto; }
-  .topbar {
-    height: 76px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--line);
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 680; letter-spacing: -.025em; }
-  .brand-mark {
-    width: 28px;
-    height: 28px;
-    display: grid;
-    place-items: center;
-    border-radius: 8px;
-    color: #fff;
-    background: var(--ink);
-  }
-  .brand-mark svg { width: 16px; height: 16px; }
-  .brand-accent { color: var(--accent); }
-  .privacy {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--ink-soft);
-    font-size: 12px;
-    font-weight: 520;
-  }
-  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #20a06d; box-shadow: 0 0 0 4px #dff4e9; }
+      <div class="main-shell">
+        <header class="topbar">
+          <div class="breadcrumbs">
+            <svg class="icon"><use href="#i-grid" /></svg><span>Workspace</span
+            ><svg class="icon breadcrumb-chevron"><use href="#i-chevron" /></svg
+            ><strong id="breadcrumbCurrent">SVG converter</strong>
+          </div>
+          <div class="top-actions">
+            <span class="local-status"><span></span>All systems local</span
+            ><button
+              class="icon-button theme-toggle"
+              id="themeToggle"
+              type="button"
+              title="Switch theme"
+              aria-label="Switch to light theme"
+            >
+              <svg class="icon"><use href="#i-sun" /></svg></button
+            ><button
+              class="icon-button top-help"
+              id="topHelp"
+              type="button"
+              title="Help and shortcuts"
+              aria-label="Help and shortcuts"
+            >
+              <svg class="icon"><use href="#i-help" /></svg>
+            </button>
+            <button
+              class="icon-button mobile-settings"
+              id="mobileSettings"
+              type="button"
+              title="Settings"
+              aria-label="Settings"
+            >
+              <svg class="icon"><use href="#i-settings" /></svg>
+            </button>
+          </div>
+        </header>
 
-  .section-kicker, .group-label {
-    display: block;
-    color: var(--ink-faint);
-    font-size: 10px;
-    font-weight: 750;
-    letter-spacing: .115em;
-    line-height: 1.2;
-    text-transform: uppercase;
-  }
-  .workbench { display: grid; grid-template-columns: minmax(0, 1.37fr) minmax(330px, .83fr); gap: 18px; align-items: stretch; padding-top: 56px; }
-  .card, .upload-panel {
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    background: var(--surface);
-    box-shadow: var(--shadow);
-  }
-  .upload-panel { min-height: 490px; padding: 27px; display: flex; flex-direction: column; }
-  .settings-card { padding: 27px; }
-  .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-  .section-head h2 { margin: 5px 0 0; font-size: 18px; font-weight: 650; letter-spacing: -.035em; line-height: 1.15; }
-  .section-head p { margin: 6px 0 0; color: var(--ink-soft); font-size: 12px; }
-  .step { color: var(--ink-faint); font-size: 11px; font-weight: 650; letter-spacing: .04em; }
+        <main class="main-content" id="workspacePage">
+          <section class="page-heading">
+            <div>
+              <div class="eyebrow"><span></span>YOUR VECTOR WORKSPACE</div>
+              <h1>
+                Good things come in <em>vectors<span>.</span></em>
+              </h1>
+              <p>
+                Convert SVG to EPS, fine-tune your artwork, and get export-ready
+                in seconds.
+              </p>
+            </div>
+            <button
+              class="button secondary new-project"
+              id="newProject"
+              type="button"
+            >
+              <svg class="icon"><use href="#i-plus" /></svg>New project
+            </button>
+          </section>
 
-  .drop {
-    min-height: 335px;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    margin-top: 24px;
-    padding: 35px 24px;
-    border: 1px dashed #c7cbc3;
-    border-radius: 12px;
-    background: var(--surface-subtle);
-    text-align: center;
-    transition: border-color .16s ease, background .16s ease, transform .16s ease;
-  }
-  .drop:hover { border-color: var(--accent); background: #f7fbf9; }
-  .drop.over { border-color: var(--accent); border-style: solid; background: var(--accent-soft); transform: scale(.995); }
-  .drop-icon {
-    width: 48px;
-    height: 48px;
-    display: grid;
-    place-items: center;
-    margin-bottom: 18px;
-    border: 1px solid #dfe5df;
-    border-radius: 12px;
-    background: #fff;
-    color: var(--accent);
-    box-shadow: 0 2px 6px rgba(23, 24, 22, .04);
-  }
-  .drop-icon svg { width: 22px; height: 22px; }
-  .drop b { color: var(--ink); font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
-  .drop p { margin: 6px 0 0; color: var(--ink-soft); font-size: 13px; }
-  .browse-button {
-    margin-top: 18px;
-    padding: 9px 13px;
-    border: 1px solid var(--ink);
-    border-radius: 8px;
-    background: var(--ink);
-    color: #fff;
-    font-size: 12px;
-    font-weight: 620;
-    line-height: 1;
-    transition: background .16s ease, border-color .16s ease, transform .16s ease;
-  }
-  .browse-button:hover { border-color: var(--accent-deep); background: var(--accent-deep); }
-  .browse-button:active { transform: translateY(1px); }
-  .upload-meta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 17px; color: var(--ink-faint); font-size: 11px; }
-  .upload-meta span { display: inline-flex; align-items: center; gap: 7px; }
-  .upload-meta span + span::before { width: 3px; height: 3px; border-radius: 50%; background: #c2c5bf; content: ""; }
+          <div class="work-grid">
+            <div class="work-main">
+              <section
+                class="upload-card"
+                id="drop"
+                tabindex="0"
+                role="button"
+                aria-label="Choose SVG files or drop them here"
+              >
+                <div class="upload-icon">
+                  <svg class="icon"><use href="#i-upload" /></svg>
+                </div>
+                <div class="upload-copy">
+                  <strong
+                    >Drop your SVGs here <span>or browse files</span></strong
+                  >
+                  <p>
+                    SVG files only <span>•</span> Multiple files welcome
+                    <span>•</span> 100% private
+                  </p>
+                </div>
+                <button
+                  class="button upload-button"
+                  id="browseButton"
+                  type="button"
+                  tabindex="-1"
+                >
+                  <svg class="icon"><use href="#i-plus" /></svg>Choose files</button
+                ><input
+                  id="file"
+                  type="file"
+                  accept=".svg,image/svg+xml"
+                  multiple
+                  hidden
+                />
+              </section>
 
-  .settings { display: grid; gap: 0; margin-top: 23px; }
-  .setting-group { padding: 17px 0 18px; border-top: 1px solid var(--line); }
-  .setting-group:first-child { padding-top: 0; border-top: 0; }
-  .setting-group:last-child { padding-bottom: 0; }
-  .group-label { margin-bottom: 12px; }
-  .settings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .field + .field { margin-top: 12px; }
-  .settings-row .field + .field { margin-top: 0; }
-  .field label.lbl { display: block; margin-bottom: 6px; color: var(--ink-soft); font-size: 11px; font-weight: 590; }
-  .field .row { display: flex; align-items: center; gap: 8px; }
-  input[type=number], select {
-    width: 100%;
-    min-width: 0;
-    height: 38px;
-    padding: 0 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: 8px;
-    appearance: auto;
-    background: #fff;
-    color: var(--ink);
-    font-size: 12px;
-    outline: none;
-    transition: border-color .15s ease, box-shadow .15s ease;
-  }
-  input[type=number]:hover, select:hover { border-color: #babfb8; }
-  input[type=number]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15, 107, 87, .11); }
-  .field .row select { width: 76px; flex: 0 0 76px; }
-  .hint { margin-top: 5px; color: var(--ink-faint); font-size: 10.5px; line-height: 1.4; }
-  .check { display: flex; align-items: flex-start; gap: 8px; color: var(--ink-soft); font-size: 11px; line-height: 1.35; }
-  .check + .check { margin-top: 8px; }
-  .check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; }
-  .check span { padding-top: 1px; }
-  .export-note {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    margin-top: 20px;
-    padding: 12px;
-    border-radius: 9px;
-    background: var(--surface-subtle);
-    color: var(--ink-soft);
-    font-size: 11px;
-    line-height: 1.48;
-  }
-  .export-note svg { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--accent); }
+              <section
+                class="editor-card"
+                id="editorCard"
+                aria-label="Artwork editor"
+              >
+                <div class="editor-header">
+                  <div class="editor-file">
+                    <span class="file-icon"
+                      ><svg class="icon"><use href="#i-file" /></svg
+                    ></span>
+                    <div>
+                      <strong id="editorName">orbit-mark.svg</strong
+                      ><span id="editorSub">Sample artwork</span>
+                    </div>
+                  </div>
+                  <div class="editor-actions">
+                    <button
+                      class="icon-button"
+                      id="copySvg"
+                      type="button"
+                      title="Copy SVG"
+                      aria-label="Copy SVG"
+                    >
+                      <svg class="icon"><use href="#i-copy" /></svg></button
+                    ><button
+                      class="icon-button"
+                      id="downloadSvg"
+                      type="button"
+                      title="Download SVG"
+                      aria-label="Download SVG"
+                    >
+                      <svg class="icon"><use href="#i-download" /></svg></button
+                    ><span class="toolbar-divider"></span
+                    ><button
+                      class="icon-button"
+                      id="expandEditor"
+                      type="button"
+                      title="Expand editor"
+                      aria-label="Expand editor"
+                      aria-pressed="false"
+                    >
+                      <svg class="icon"><use href="#i-expand" /></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="editor-tabs">
+                  <div role="tablist" aria-label="Editor mode">
+                    <button
+                      class="editor-tab active"
+                      id="previewTab"
+                      type="button"
+                      role="tab"
+                      aria-selected="true"
+                      aria-controls="previewPane"
+                    >
+                      <svg class="icon"><use href="#i-eye" /></svg
+                      >Preview</button
+                    ><button
+                      class="editor-tab"
+                      id="codeTab"
+                      type="button"
+                      role="tab"
+                      aria-selected="false"
+                      aria-controls="codePane"
+                    >
+                      <svg class="icon"><use href="#i-code" /></svg>SVG code
+                    </button>
+                  </div>
+                  <span class="live-label" id="liveLabel"
+                    ><span></span>Live preview</span
+                  >
+                </div>
+                <div
+                  class="preview-stage checker"
+                  id="previewPane"
+                  role="tabpanel"
+                  aria-labelledby="previewTab"
+                >
+                  <div class="stage-corner stage-corner-tl"></div>
+                  <div class="stage-corner stage-corner-tr"></div>
+                  <div class="stage-corner stage-corner-bl"></div>
+                  <div class="stage-corner stage-corner-br"></div>
+                  <div class="stage-art" id="stageArt">
+                    <img
+                      id="artImage"
+                      alt="Preview of orbit-mark.svg"
+                      draggable="false"
+                    />
+                  </div>
+                  <div class="stage-empty" id="stageEmpty" hidden>
+                    <div class="empty-art">
+                      <svg class="icon"><use href="#i-spark" /></svg>
+                    </div>
+                    <strong>Your canvas is waiting.</strong>
+                    <p>Drop in some SVGs or start with our sample.</p>
+                    <button
+                      class="button secondary"
+                      id="loadSample"
+                      type="button"
+                    >
+                      Try sample artwork
+                    </button>
+                  </div>
+                  <div class="stage-error" id="stageError" hidden>
+                    <svg class="icon"><use href="#i-info" /></svg><span></span>
+                  </div>
+                  <div class="stage-meta">
+                    <span id="artDimensions">400 × 400 px</span
+                    ><span class="stage-vector"><i></i> Vector artwork</span>
+                  </div>
+                </div>
+                <div
+                  class="code-pane"
+                  id="codePane"
+                  role="tabpanel"
+                  aria-labelledby="codeTab"
+                  hidden
+                >
+                  <div class="code-toolbar">
+                    <span><span></span>Changes update the preview live.</span
+                    ><button class="text-button" id="resetCode" type="button">
+                      <svg class="icon"><use href="#i-refresh" /></svg>Reset
+                    </button>
+                  </div>
+                  <div class="code-editor">
+                    <div
+                      class="line-numbers"
+                      id="lineNumbers"
+                      aria-hidden="true"
+                    ></div>
+                    <textarea
+                      id="svgCode"
+                      aria-label="SVG source code"
+                      spellcheck="false"
+                      wrap="off"
+                      placeholder="Paste or write SVG here…"
+                    ></textarea>
+                  </div>
+                </div>
+                <div class="editor-footer">
+                  <div class="zoom-controls">
+                    <button
+                      class="icon-button"
+                      id="zoomOut"
+                      type="button"
+                      title="Zoom out"
+                      aria-label="Zoom out"
+                    >
+                      <svg class="icon"><use href="#i-minus" /></svg></button
+                    ><button
+                      class="zoom-value"
+                      id="zoomReset"
+                      type="button"
+                      title="Reset zoom"
+                    >
+                      100%</button
+                    ><button
+                      class="icon-button"
+                      id="zoomIn"
+                      type="button"
+                      title="Zoom in"
+                      aria-label="Zoom in"
+                    >
+                      <svg class="icon"><use href="#i-plus" /></svg></button
+                    ><span class="toolbar-divider"></span
+                    ><button
+                      class="fit-button"
+                      id="fitPreview"
+                      type="button"
+                      title="Fit artwork to canvas"
+                    >
+                      Fit
+                    </button>
+                  </div>
+                  <div
+                    class="background-controls"
+                    aria-label="Preview background"
+                  >
+                    <span>Background</span
+                    ><button
+                      class="background-choice checker active"
+                      data-background="checker"
+                      type="button"
+                      title="Checkerboard background"
+                      aria-label="Checkerboard background"
+                      aria-pressed="true"
+                    ></button
+                    ><button
+                      class="background-choice white"
+                      data-background="white"
+                      type="button"
+                      title="White background"
+                      aria-label="White background"
+                      aria-pressed="false"
+                    ></button
+                    ><button
+                      class="background-choice dark"
+                      data-background="dark"
+                      type="button"
+                      title="Dark background"
+                      aria-label="Dark background"
+                      aria-pressed="false"
+                    ></button>
+                  </div>
+                </div>
+              </section>
 
-  #results:empty { display: none; }
-  #results { padding-top: 38px; }
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 12px; }
-  .bar h2 { margin: 0; color: var(--ink); font-size: 17px; font-weight: 650; letter-spacing: -.035em; }
-  .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 16px; }
-  button:not(.browse-button) {
-    min-height: 34px;
-    padding: 7px 10px;
-    border: 1px solid var(--line-strong);
-    border-radius: 7px;
-    background: #fff;
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 570;
-    line-height: 1.2;
-    transition: border-color .15s ease, background .15s ease;
-  }
-  button:not(.browse-button):hover { border-color: #aeb5ac; background: #fbfcfa; }
-  button.primary { border-color: var(--ink); background: var(--ink); color: #fff; }
-  button.primary:hover { border-color: var(--accent-deep); background: var(--accent-deep); }
-  button:disabled { cursor: default; opacity: .5; }
-  .item { display: grid; grid-template-columns: 205px minmax(0, 1fr); gap: 20px; margin-bottom: 12px; padding: 16px; }
-  .thumb {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 148px;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background-color: #fafaf9;
-    background-image: linear-gradient(45deg, #f2f3ef 25%, transparent 25%), linear-gradient(-45deg, #f2f3ef 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f2f3ef 75%), linear-gradient(-45deg, transparent 75%, #f2f3ef 75%);
-    background-size: 16px 16px;
-    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-  }
-  .thumb img { display: block; max-width: 100%; max-height: 220px; }
-  .name { color: var(--ink); font-size: 14px; font-weight: 640; word-break: break-word; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 9px 0; }
-  .chip { padding: 3px 7px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface-subtle); color: var(--ink-soft); font-size: 10.5px; line-height: 1.35; }
-  .chip.ok { border-color: transparent; background: var(--ok-bg); color: var(--ok); }
-  .chip.bad { border-color: transparent; background: var(--bad-bg); color: var(--bad); }
-  .chip.warn { border-color: transparent; background: var(--warn-bg); color: var(--warn); }
-  .warns, .err { margin-top: 10px; padding: 9px 10px; border-radius: 7px; font-size: 11px; line-height: 1.45; }
-  .warns { background: var(--warn-bg); color: var(--warn); }
-  .warns div + div { margin-top: 3px; }
-  .err { background: var(--bad-bg); color: var(--bad); }
-  .busy { display: flex; align-items: center; color: var(--ink-soft); font-size: 13px; }
-  .spin { width: 14px; height: 14px; display: inline-block; margin-right: 8px; border: 2px solid #dce0da; border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .note { margin: 12px 0 64px; color: var(--ink-faint); font-size: 11px; }
-  .toast {
-    position: fixed;
-    z-index: 9;
-    bottom: 22px;
-    left: 50%;
-    max-width: min(420px, calc(100vw - 32px));
-    padding: 10px 13px;
-    border-radius: 8px;
-    background: var(--ink);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, .16);
-    color: #fff;
-    font-size: 12px;
-    opacity: 0;
-    pointer-events: none;
-    transform: translate(-50%, 8px);
-    transition: opacity .18s ease, transform .18s ease;
-  }
-  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+              <section class="queue-section" aria-labelledby="queueTitle">
+                <div class="queue-heading">
+                  <div>
+                    <h2 id="queueTitle">
+                      Conversion queue <span id="queueCount">1</span>
+                    </h2>
+                    <p id="queueSummary">Your files, all in one place.</p>
+                  </div>
+                  <div class="queue-actions">
+                    <div class="search-box">
+                      <svg class="icon"><use href="#i-search" /></svg
+                      ><input
+                        id="queueSearch"
+                        type="search"
+                        placeholder="Search files…"
+                        aria-label="Search files"
+                      />
+                    </div>
+                    <div class="select-shell queue-filter">
+                      <select
+                        id="queueFilter"
+                        aria-label="Filter conversion queue"
+                      >
+                        <option value="all">All files</option>
+                        <option value="ready">Ready</option>
+                        <option value="ok">Converted</option>
+                        <option value="error">Errors</option></select
+                      ><svg class="icon select-chevron">
+                        <use href="#i-down" />
+                      </svg>
+                    </div>
+                    <button
+                      class="button secondary download-all"
+                      id="downloadAll"
+                      type="button"
+                      disabled
+                    >
+                      <svg class="icon"><use href="#i-download" /></svg
+                      ><span>Download all</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="queue-table">
+                  <div class="queue-table-head">
+                    <label class="select-all"
+                      ><input
+                        id="selectAll"
+                        type="checkbox"
+                        aria-label="Select all files"
+                      /><span>FILE NAME</span></label
+                    ><span>STATUS</span><span>SIZE / DIMENSIONS</span
+                    ><span>ACTIONS</span>
+                  </div>
+                  <div id="queueList" aria-live="polite"></div>
+                </div>
+                <div class="queue-footer">
+                  <span
+                    ><svg class="icon"><use href="#i-info" /></svg>Tip: select a
+                    file to preview it or edit its SVG.</span
+                  ><button class="text-button" id="clearQueue" type="button">
+                    Clear queue
+                  </button>
+                </div>
+              </section>
+            </div>
 
-  [hidden] { display: none !important; }
-  .auth-shell { min-height: 100vh; display: grid; grid-template-columns: minmax(360px, .9fr) minmax(440px, 1.1fr); background: var(--surface); }
-  .auth-story { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; padding: 48px clamp(40px, 6vw, 88px); background: #10231e; color: #fff; }
-  .auth-story::after { position: absolute; right: -130px; bottom: -160px; width: 440px; height: 440px; border: 1px solid rgba(113,210,176,.22); border-radius: 50%; box-shadow: 0 0 0 72px rgba(113,210,176,.05), 0 0 0 145px rgba(113,210,176,.035); content: ""; }
-  .auth-story .brand { position: relative; z-index: 1; color: #fff; }
-  .auth-story .brand-mark { background: #70cfaf; color: #10231e; }
-  .auth-copy { position: relative; z-index: 1; max-width: 520px; padding: 90px 0; }
-  .auth-copy .eyebrow { color: #83d9bb; font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
-  .auth-copy h1 { margin: 18px 0; font-size: clamp(38px, 5vw, 66px); font-weight: 620; letter-spacing: -.055em; line-height: .98; }
-  .auth-copy p { max-width: 430px; margin: 0; color: #b8c9c3; font-size: 15px; }
-  .auth-trust { position: relative; z-index: 1; display: flex; gap: 24px; color: #9bb0a9; font-size: 11px; }
-  .auth-pane { display: grid; place-items: center; padding: 40px; background: var(--canvas); }
-  .login-card { width: min(410px, 100%); }
-  .login-card h2 { margin: 10px 0 7px; font-size: 30px; letter-spacing: -.045em; }
-  .login-card > p { margin: 0 0 30px; color: var(--ink-soft); }
-  .login-form { display: grid; gap: 16px; }
-  .login-form label { color: var(--ink-soft); font-size: 12px; font-weight: 620; }
-  .login-form input { width: 100%; height: 46px; margin-top: 7px; padding: 0 13px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface); color: var(--ink); outline: none; }
-  .login-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,107,87,.11); }
-  .login-submit { width: 100%; min-height: 46px !important; margin-top: 5px; border-radius: 9px !important; }
-  .form-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--ink-soft); font-size: 11px; }
-  .form-row label { display: flex; align-items: center; gap: 7px; font-weight: 500; }
-  .form-row input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
-  .text-link { padding: 0 !important; border: 0 !important; background: transparent !important; color: var(--accent) !important; }
-  .demo-note { margin-top: 24px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-soft); font-size: 11px; line-height: 1.6; }
-  .login-error { min-height: 20px; margin: 0; color: var(--bad); font-size: 12px; }
-  .top-actions { display: flex; align-items: center; gap: 8px; }
-  .nav-button.active { border-color: var(--accent) !important; background: var(--accent-soft) !important; color: var(--accent-deep) !important; }
-  .user-chip { display: flex; align-items: center; gap: 9px; margin-left: 5px; padding-left: 13px; border-left: 1px solid var(--line); }
-  .avatar { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-deep); font-size: 11px; font-weight: 750; }
-  .user-meta { line-height: 1.2; } .user-meta b { display: block; font-size: 11px; } .user-meta span { color: var(--ink-faint); font-size: 9px; text-transform: uppercase; }
-  .admin-page { padding: 46px 0 70px; }
-  .admin-title { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 25px; }
-  .admin-title h1 { margin: 5px 0 5px; font-size: 30px; letter-spacing: -.045em; } .admin-title p { margin: 0; color: var(--ink-soft); }
-  .stats-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
-  .stat-card { padding: 20px; } .stat-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-size: 16px; }
-  .stat-card strong { display: block; margin-top: 16px; font-size: 25px; letter-spacing: -.04em; } .stat-card span { color: var(--ink-soft); font-size: 11px; } .stat-card small { float: right; color: var(--ok); font-weight: 650; }
-  .admin-grid { display: grid; grid-template-columns: 1.3fr .7fr; gap: 16px; margin-top: 16px; }
-  .admin-card { padding: 22px; } .admin-card h2 { margin: 0; font-size: 16px; letter-spacing: -.025em; } .card-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-  .activity-list { display: grid; gap: 0; } .activity { display: grid; grid-template-columns: 34px 1fr auto; gap: 11px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
-  .activity:first-child { border-top: 0; } .activity .avatar { width: 34px; height: 34px; } .activity b { display: block; font-size: 12px; } .activity p { margin: 2px 0 0; color: var(--ink-soft); font-size: 11px; } .activity time { color: var(--ink-faint); font-size: 10px; }
-  .chart { height: 185px; display: flex; align-items: end; gap: 9px; padding-top: 18px; border-bottom: 1px solid var(--line); }
-  .chart i { flex: 1; min-height: 12px; border-radius: 4px 4px 0 0; background: var(--accent-soft); } .chart i:nth-child(6), .chart i:nth-child(7) { background: var(--accent); }
-  .chart-labels { display: flex; justify-content: space-between; padding-top: 8px; color: var(--ink-faint); font-size: 9px; }
+            <aside class="settings-card" aria-labelledby="settingsTitle">
+              <div class="settings-heading">
+                <div>
+                  <span class="section-kicker">MAKE IT YOURS</span>
+                  <h2 id="settingsTitle">Export settings</h2>
+                </div>
+                <button
+                  class="icon-button"
+                  id="resetSettings"
+                  type="button"
+                  title="Reset export settings"
+                  aria-label="Reset export settings"
+                >
+                  <svg class="icon"><use href="#i-refresh" /></svg>
+                </button>
+              </div>
+              <div class="preset-field">
+                <label for="preset"
+                  >Quick preset
+                  <button class="text-button" id="managePresets" type="button">
+                    Manage
+                  </button></label
+                >
+                <div class="select-shell">
+                  <svg class="icon"><use href="#i-spark" /></svg
+                  ><select id="preset">
+                    <option value="stock">Stock marketplace</option>
+                    <option value="print">Print ready</option>
+                    <option value="web">Web &amp; UI</option>
+                    <option value="custom">Custom settings</option></select
+                  ><svg class="icon select-chevron"><use href="#i-down" /></svg>
+                </div>
+              </div>
+              <div class="format-field">
+                <div class="field-heading">
+                  <span>Output formats</span><span>Choose one or more</span>
+                </div>
+                <div class="format-options">
+                  <label class="format-option"
+                    ><input type="checkbox" value="eps" checked /><span
+                      ><b>EPS</b><small>Vector</small></span
+                    ><svg class="icon"><use href="#i-check" /></svg></label
+                  ><label class="format-option"
+                    ><input type="checkbox" value="jpg" checked /><span
+                      ><b>JPG</b><small>Preview</small></span
+                    ><svg class="icon"><use href="#i-check" /></svg></label
+                  ><label class="format-option"
+                    ><input type="checkbox" value="png" /><span
+                      ><b>PNG</b><small>Image</small></span
+                    ><svg class="icon"><use href="#i-check" /></svg></label
+                  ><label class="format-option"
+                    ><input type="checkbox" value="svg" /><span
+                      ><b>SVG</b><small>Source</small></span
+                    ><svg class="icon"><use href="#i-check" /></svg
+                  ></label>
+                </div>
+              </div>
+              <div class="setting-section">
+                <div class="setting-section-title">
+                  <span
+                    ><svg class="icon"><use href="#i-file" /></svg>EPS
+                    output</span
+                  ><span class="setting-type">VECTOR</span>
+                </div>
+                <div class="field-row eps-top-row">
+                  <div class="field">
+                    <label for="mode">Color mode</label>
+                    <div class="segmented" id="modeControl">
+                      <button
+                        type="button"
+                        data-mode="rgb"
+                        class="active"
+                        aria-pressed="true"
+                      >
+                        <span class="color-dot rgb-dot"></span>RGB</button
+                      ><button
+                        type="button"
+                        data-mode="cmyk"
+                        aria-pressed="false"
+                      >
+                        <span class="color-dot cmyk-dot"></span>CMYK
+                      </button>
+                    </div>
+                    <select id="mode" hidden>
+                      <option value="rgb">RGB</option>
+                      <option value="cmyk">CMYK</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="hdr">Compatibility</label>
+                    <div class="select-shell plain">
+                      <select
+                        id="hdr"
+                        title="Standard EPS is recommended; Illustrator 10 is experimental."
+                      >
+                        <option value="generic">Standard EPS</option>
+                        <option value="ai">Illustrator 10</option></select
+                      ><svg class="icon select-chevron">
+                        <use href="#i-down" />
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="target">Longest side <span>pt</span></label>
+                    <div class="input-shell">
+                      <input
+                        id="target"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value="0"
+                      /><span>pt</span>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="epsmin">Min. EPS size <span>MB</span></label>
+                    <div class="input-shell">
+                      <input
+                        id="epsmin"
+                        type="number"
+                        min="0"
+                        max="80"
+                        step="0.1"
+                        value="0.5"
+                      /><span>MB</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="field-note" id="epsHint">
+                  0 pt keeps the original SVG size.
+                </p>
+              </div>
+              <div class="setting-section image-settings">
+                <div class="setting-section-title">
+                  <span
+                    ><svg class="icon"><use href="#i-eye" /></svg>Image
+                    preview</span
+                  ><span class="setting-type">RASTER</span>
+                </div>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="minpx">Shortest side <span>px</span></label>
+                    <div class="input-shell">
+                      <input
+                        id="minpx"
+                        type="number"
+                        min="100"
+                        max="10000"
+                        step="50"
+                        value="2000"
+                      /><span>px</span>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="minsize">Min. JPG size</label>
+                    <div class="input-shell size-input">
+                      <input
+                        id="minsize"
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        value="0"
+                      /><select id="unit" aria-label="JPG minimum size unit">
+                        <option value="MB">MB</option>
+                        <option value="KB">KB</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <label class="switch-row"
+                  ><span
+                    >Transparent PNG
+                    <small>Keep the background transparent.</small></span
+                  ><input id="transparent" type="checkbox" checked /><span
+                    class="switch"
+                    aria-hidden="true"
+                  ></span
+                ></label>
+              </div>
+              <details class="advanced">
+                <summary>
+                  <svg class="icon"><use href="#i-sliders" /></svg>Advanced
+                  options<svg class="icon advanced-chevron">
+                    <use href="#i-down" />
+                  </svg>
+                </summary>
+                <div>
+                  <label class="check"
+                    ><input type="checkbox" id="epspad" checked /><span
+                      >Embed an EPS preview bitmap if needed to reach the
+                      minimum size.</span
+                    ></label
+                  ><label class="check"
+                    ><input type="checkbox" id="enlarge" checked /><span
+                      >Enlarge JPG pixels up to 2× if needed.</span
+                    ></label
+                  ><label class="check"
+                    ><input type="checkbox" id="grain" checked /><span
+                      >Add invisible JPG grain as a final fallback.</span
+                    ></label
+                  >
+                </div>
+              </details>
+              <div class="convert-area">
+                <button
+                  class="button primary convert-button"
+                  id="convertButton"
+                  type="button"
+                >
+                  <span
+                    ><svg class="icon"><use href="#i-spark" /></svg
+                    ><span id="convertLabel">Convert 1 file</span></span
+                  ><svg class="icon"><use href="#i-arrow" /></svg>
+                </button>
+                <div class="convert-note">
+                  <svg class="icon"><use href="#i-shield" /></svg
+                  ><span>Processed locally. Always private.</span>
+                </div>
+              </div>
+            </aside>
+          </div>
 
-  @media (max-width: 850px) {
-    .auth-shell { grid-template-columns: 1fr; } .auth-story { display: none; }
-    .stats-grid { grid-template-columns: 1fr 1fr; } .admin-grid { grid-template-columns: 1fr; }
-    .workbench { grid-template-columns: 1fr; padding-top: 40px; }
-    .upload-panel { min-height: 390px; }
-    .drop { min-height: 280px; }
-  }
-  @media (max-width: 600px) {
-    .wrap { width: min(100% - 28px, 1160px); }
-    .auth-pane { padding: 28px 20px; } .stats-grid { grid-template-columns: 1fr; } .user-meta, .privacy { display: none; } .top-actions { gap: 5px; } .nav-button { padding: 6px 7px !important; }
-    .topbar { height: 64px; }
-    .privacy { font-size: 0; }
-    .privacy .status-dot { width: 8px; height: 8px; }
-    .workbench { padding-top: 30px; }
-    .upload-panel, .settings-card { padding: 20px; border-radius: 13px; }
-    .upload-panel { min-height: 365px; }
-    .drop { min-height: 250px; margin-top: 20px; padding: 28px 16px; }
-    .settings-row { grid-template-columns: 1fr; gap: 12px; }
-    .settings-row .field + .field { margin-top: 0; }
-    .bar { align-items: flex-start; flex-direction: column; }
-    .item { grid-template-columns: 1fr; gap: 14px; padding: 13px; }
-    .thumb { min-height: 150px; }
-  }
+          <footer class="page-footer">
+            <span>Made for the way you create<span>.</span></span
+            ><span
+              >VectorForge <i></i> No sign-up. No uploads. Just vectors.</span
+            >
+          </footer>
+        </main>
 
-  @media (prefers-color-scheme: dark) {
-    :root { color-scheme: dark; --canvas: #161715; --surface: #1d1e1b; --surface-subtle: #22231f; --ink: #f1f2ec; --ink-soft: #b4b7ae; --ink-faint: #898d84; --line: #30332e; --line-strong: #42463f; --accent: #68c5a5; --accent-deep: #86d8bc; --accent-soft: #173b31; --shadow: none; --ok: #69d4a2; --ok-bg: #17392b; --warn: #f0be70; --warn-bg: #403017; --bad: #ffaaa1; --bad-bg: #47231f; }
-    .brand-mark, button.primary, .browse-button { background: #eff1ea; border-color: #eff1ea; color: #181916; }
-    .drop-icon, input[type=number], select, button:not(.browse-button) { background: #20211e; color: var(--ink); }
-    .drop:hover { background: #1a241f; }
-    .drop.over { background: var(--accent-soft); }
-    .browse-button:hover, button.primary:hover { background: var(--accent); border-color: var(--accent); color: #102019; }
-    .thumb { background-color: #1c1d1a; background-image: linear-gradient(45deg, #252722 25%, transparent 25%), linear-gradient(-45deg, #252722 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #252722 75%), linear-gradient(-45deg, transparent 75%, #252722 75%); }
-  }
-</style>
-</head>
-<body>
-<section class="auth-shell" id="authScreen" aria-label="Sign in" hidden>
-  <div class="auth-story">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 17 10 7l3.2 6.4L16 9l3 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>VectorForge</span></div>
-    <div class="auth-copy"><span class="eyebrow">Your vector workflow, refined</span><h1>Convert with confidence.</h1><p>Prepare production-ready EPS files and high-resolution previews in one private, browser-based workspace.</p></div>
-    <div class="auth-trust"><span>● Local processing</span><span>● Private by design</span><span>● No file uploads</span></div>
-  </div>
-  <div class="auth-pane"><div class="login-card"><span class="section-kicker">Welcome back</span><h2>Sign in to VectorForge</h2><p>Enter your details to continue to your workspace.</p>
-    <form class="login-form" id="loginForm"><label>Email address<input id="loginEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label><label>Password<input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required minlength="6"></label>
-      <div class="form-row"><label><input id="rememberMe" type="checkbox" checked> Remember me</label><button class="text-link" type="button" id="forgotButton">Forgot password?</button></div><p class="login-error" id="loginError" role="alert"></p><button class="primary login-submit" type="submit">Sign in</button><button type="button" id="continueGuest">Continue without signing in</button>
-    </form><div class="demo-note">Sign in with your VectorForge account to sync preferences and access your profile.</div>
-  </div></div>
-</section>
-<div id="appShell">
-<div class="wrap">
-  <header class="topbar">
-    <div class="brand" aria-label="VectorForge"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 17 10 7l3.2 6.4L16 9l3 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Vector<span class="brand-accent">Forge</span></span></div>
-    <div class="top-actions"><div class="privacy"><span class="status-dot" aria-hidden="true"></span>Processed locally</div><button class="nav-button active" id="workspaceNav" type="button">Workspace</button><button class="nav-button" id="adminNav" type="button">Admin</button><button class="nav-button" id="loginNav" type="button">Sign in</button><div class="user-chip"><span class="avatar" id="userAvatar">G</span><span class="user-meta"><b id="userName">Guest</b><span id="userRole">Local mode</span></span><button id="logoutButton" type="button" aria-label="Sign out">Sign out</button></div></div>
-  </header>
-
-  <main class="workbench" id="workspacePage" aria-label="SVG conversion workspace">
-    <section class="upload-panel" aria-labelledby="upload-title">
-      <div class="section-head"><div><span class="section-kicker">01 — Source files</span><h2 id="upload-title">Add SVG artwork</h2><p>Drop one file or a complete batch.</p></div></div>
-      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose SVG files">
-        <span class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <b>Drop SVG files here</b>
-        <p>or browse from your computer</p>
-        <button class="browse-button" type="button" tabindex="-1">Choose SVG files</button>
-        <input id="file" type="file" accept=".svg,image/svg+xml" multiple hidden>
+        <main class="main-content history-page" id="historyPage" hidden>
+          <section class="page-heading">
+            <div>
+              <div class="eyebrow"><span></span>YOUR RECENT WORK</div>
+              <h1>
+                Good work deserves <em>history<span>.</span></em>
+              </h1>
+              <p>
+                Reopen recent artwork and keep track of conversions on this
+                device.
+              </p>
+            </div>
+            <button class="button secondary" id="clearHistory" type="button">
+              <svg class="icon"><use href="#i-trash" /></svg>Clear history
+            </button>
+          </section>
+          <div class="history-stats">
+            <article class="card">
+              <span
+                ><svg class="icon"><use href="#i-history" /></svg>Files
+                converted</span
+              ><strong id="historyTotal">0</strong>
+            </article>
+            <article class="card">
+              <span
+                ><svg class="icon"><use href="#i-check" /></svg>Successful</span
+              ><strong id="historySuccess">0</strong>
+            </article>
+            <article class="card">
+              <span
+                ><svg class="icon"><use href="#i-info" /></svg>Needs
+                attention</span
+              ><strong id="historyErrors">0</strong>
+            </article>
+          </div>
+          <div class="history-list card" id="historyList"></div>
+        </main>
       </div>
-      <div class="upload-meta" aria-label="Supported upload details"><span>SVG files only</span><span>Multiple files supported</span><span>No uploads</span></div>
-    </section>
+    </div>
 
-    <aside class="card settings-card" aria-labelledby="settings-title">
-      <div class="section-head"><div><span class="section-kicker">02 — Export</span><h2 id="settings-title">Export settings</h2></div><span class="step">Optional</span></div>
-      <div class="settings">
-        <section class="setting-group" aria-label="EPS output settings">
-          <span class="group-label">EPS output</span>
-          <div class="field">
-            <label class="lbl" for="mode">Colour mode</label>
-            <select id="mode"><option value="rgb">RGB</option><option value="cmyk">CMYK (simple conversion)</option></select>
-          </div>
-          <div class="field">
-            <label class="lbl" for="hdr">EPS compatibility</label>
-            <select id="hdr"><option value="generic">Standard EPS — recommended</option><option value="ai">Illustrator 10 — experimental</option></select>
-            <div class="hint">For Illustrator 10, open Standard EPS and save again as EPS.</div>
-          </div>
-          <div class="settings-row">
-            <div class="field">
-              <label class="lbl" for="target">Longest side (pt)</label>
-              <input id="target" type="number" min="0" step="1" value="0">
-              <div class="hint">0 keeps the SVG size</div>
-            </div>
-            <div class="field">
-              <label class="lbl" for="epsmin">EPS minimum (MB)</label>
-              <input id="epsmin" type="number" min="0" max="80" step="0.1" value="0.5">
-              <div class="hint">Freepik: 0.5–80 MB</div>
-            </div>
-          </div>
-          <label class="check"><input type="checkbox" id="epspad" checked><span>Embed a preview bitmap if needed to meet the EPS size minimum</span></label>
-        </section>
-
-        <section class="setting-group" aria-label="JPG preview settings">
-          <span class="group-label">JPG preview</span>
-          <div class="settings-row">
-            <div class="field">
-              <label class="lbl" for="minpx">Shortest side (px)</label>
-              <input id="minpx" type="number" min="100" max="10000" step="50" value="2000">
-              <div class="hint">Maximum output: 10,000 px</div>
-            </div>
-            <div class="field">
-              <label class="lbl" for="minsize">Minimum file size</label>
-              <div class="row"><input id="minsize" type="number" min="0" step="0.1" value="0"><select id="unit" aria-label="JPG minimum file size unit"><option value="MB">MB</option><option value="KB">KB</option></select></div>
-              <div class="hint">0 disables the minimum</div>
-            </div>
-          </div>
-          <div class="field">
-            <label class="lbl">If the JPG is too small</label>
-            <label class="check"><input type="checkbox" id="enlarge" checked><span>Enlarge pixels up to 2×</span></label>
-            <label class="check"><input type="checkbox" id="grain" checked><span>Add invisible grain as a final fallback</span></label>
-          </div>
-        </section>
+    <dialog id="helpDialog" class="dialog">
+      <div class="dialog-heading">
+        <div>
+          <span class="section-kicker">A LITTLE HELP GOES A LONG WAY</span>
+          <h2>Make yourself at home<span>.</span></h2>
+        </div>
+        <button
+          class="icon-button"
+          data-close="helpDialog"
+          type="button"
+          aria-label="Close help"
+        >
+          <svg class="icon"><use href="#i-x" /></svg>
+        </button>
       </div>
-      <div class="export-note"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 14.1 9l5.4 2.1-5.4 2.1L12 18.5l-2.1-5.3-5.4-2.1L9.9 9 12 3.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Gradients are expanded into vector steps. Transparent artwork is flattened onto white for reliable EPS output.</span></div>
-    </aside>
-  </main>
-  <section class="admin-page" id="adminPage" hidden aria-labelledby="admin-title"><div class="admin-title"><div><span class="section-kicker">Administration</span><h1 id="admin-title">Workspace overview</h1><p>Monitor users, conversions, and recent activity.</p></div><button type="button" id="exportReport">Export report</button></div>
-    <div class="stats-grid"><article class="card stat-card"><span class="stat-icon">♙</span><strong>1,284 <small>+8.2%</small></strong><span>Total users</span></article><article class="card stat-card"><span class="stat-icon">●</span><strong>96 <small>+12%</small></strong><span>Active today</span></article><article class="card stat-card"><span class="stat-icon">⇄</span><strong id="conversionCount">8,642 <small>+5.7%</small></strong><span>Total conversions</span></article><article class="card stat-card"><span class="stat-icon">✓</span><strong>99.2%</strong><span>Success rate</span></article></div>
-    <div class="admin-grid"><article class="card admin-card"><div class="card-heading"><div><span class="section-kicker">Usage</span><h2>Conversions this week</h2></div><span class="chip ok">+5.7%</span></div><div class="chart" aria-label="Weekly conversions bar chart"><i style="height:42%"></i><i style="height:58%"></i><i style="height:51%"></i><i style="height:72%"></i><i style="height:63%"></i><i style="height:88%"></i><i style="height:78%"></i></div><div class="chart-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></article>
-    <article class="card admin-card"><div class="card-heading"><div><span class="section-kicker">Live feed</span><h2>Recent activity</h2></div></div><div class="activity-list"><div class="activity"><span class="avatar">AM</span><div><b>Amina M.</b><p>Converted 12 SVG files</p></div><time>2m</time></div><div class="activity"><span class="avatar">JL</span><div><b>James Lee</b><p>Created an account</p></div><time>18m</time></div><div class="activity"><span class="avatar">SK</span><div><b>Sara Khan</b><p>Downloaded an EPS bundle</p></div><time>34m</time></div><div class="activity"><span class="avatar">TR</span><div><b>Tom Reed</b><p>Converted 4 SVG files</p></div><time>1h</time></div></div></article></div>
-  </section>
-  <div id="results" aria-live="polite"></div>
-  <div class="note" id="dlnote"></div>
-</div>
-</div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <p>
+        Drop in SVG artwork, fine-tune it in the live editor, then choose the
+        formats you need. Everything runs in your browser.
+      </p>
+      <div class="help-grid">
+        <div>
+          <strong>01. Add artwork</strong>
+          <p>
+            Drop or select multiple SVGs. You can also edit the sample or paste
+            SVG in the code tab.
+          </p>
+        </div>
+        <div>
+          <strong>02. Make it yours</strong>
+          <p>
+            Choose an export preset, color mode, and size. EPS and JPG are
+            selected by default.
+          </p>
+        </div>
+        <div>
+          <strong>03. Get it out</strong>
+          <p>
+            Download individual formats or select converted files to download
+            them together as a ZIP.
+          </p>
+        </div>
+      </div>
+      <div class="shortcut-list">
+        <strong>Keyboard shortcuts</strong>
+        <div><span>Open SVG files</span><kbd>Ctrl / ⌘</kbd><kbd>O</kbd></div>
+        <div><span>Convert files</span><kbd>Ctrl / ⌘</kbd><kbd>Enter</kbd></div>
+        <div><span>Show this guide</span><kbd>?</kbd></div>
+        <div><span>Close a dialog / exit full screen</span><kbd>Esc</kbd></div>
+      </div>
+      <p class="dialog-note">
+        <svg class="icon"><use href="#i-info" /></svg>Text, masks, filters, and
+        raster images are not exported to EPS. Convert text to outlines in your
+        design editor first. CMYK is a simple conversion, not a color-managed
+        workflow.
+      </p>
+    </dialog>
 
-<script>
-'use strict';
-/* ============================================================
-   Utilities
-   ============================================================ */
-const $ = s => document.querySelector(s);
-const XLINK = 'http://www.w3.org/1999/xlink';
-const GSTEPS = 64;                       // blend steps used to expand gradients
-const f3 = n => String(+n.toFixed(3));
-const f4 = n => String(+n.toFixed(4));
-const clamp01 = v => Math.max(0, Math.min(1, v));
+    <dialog id="presetsDialog" class="dialog">
+      <div class="dialog-heading">
+        <div>
+          <span class="section-kicker">LESS SETUP, MORE CREATING</span>
+          <h2>Find your flow<span>.</span></h2>
+        </div>
+        <button
+          class="icon-button"
+          data-close="presetsDialog"
+          type="button"
+          aria-label="Close presets"
+        >
+          <svg class="icon"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <p>
+        Start with a preset, or save your own. Your settings are remembered on
+        this device.
+      </p>
+      <div class="preset-grid" id="presetGrid"></div>
+      <form id="savePresetForm" class="save-preset">
+        <label for="presetName">Save your current settings</label>
+        <div>
+          <input
+            id="presetName"
+            type="text"
+            maxlength="36"
+            placeholder="Name your preset…"
+            required
+          /><button class="button primary" type="submit">
+            <svg class="icon"><use href="#i-plus" /></svg>Save preset
+          </button>
+        </div>
+      </form>
+    </dialog>
 
-function el(tag, props, ...kids) {
-  const e = document.createElement(tag);
-  for (const k in (props || {})) {
-    if (k === 'class') e.className = props[k];
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), props[k]);
-    else if (k === 'text') e.textContent = props[k];
-    else e.setAttribute(k, props[k]);
-  }
-  kids.flat().forEach(c => { if (c == null || c === false) return; e.append(c.nodeType ? c : document.createTextNode(String(c))); });
-  return e;
-}
-function fmtBytes(n) {
-  if (n < 1024) return n + ' B';
-  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
-  return (n / 1048576).toFixed(2) + ' MB';
-}
-let toastTimer;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
-}
+    <dialog id="settingsDialog" class="dialog">
+      <div class="dialog-heading">
+        <div>
+          <span class="section-kicker">YOUR SPACE, YOUR RULES</span>
+          <h2>Workspace settings<span>.</span></h2>
+        </div>
+        <button
+          class="icon-button"
+          data-close="settingsDialog"
+          type="button"
+          aria-label="Close settings"
+        >
+          <svg class="icon"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <p>
+        These preferences are saved locally. No account or connection is
+        required.
+      </p>
+      <label class="switch-row dialog-switch"
+        ><span
+          >Auto-convert uploaded files
+          <small>Start conversion as soon as you add artwork.</small></span
+        ><input id="autoConvert" type="checkbox" checked /><span
+          class="switch"
+          aria-hidden="true"
+        ></span></label
+      ><label class="switch-row dialog-switch"
+        ><span
+          >Dark appearance
+          <small>Switch between light and dark mode.</small></span
+        ><input id="darkTheme" type="checkbox" checked /><span
+          class="switch"
+          aria-hidden="true"
+        ></span></label
+      ><button class="button secondary" id="settingsClearHistory" type="button">
+        <svg class="icon"><use href="#i-trash" /></svg>Clear conversion history
+      </button>
+    </dialog>
 
-/* ---------- matrices: [a b c d e f], point -> (a x + c y + e, b x + d y + f) ---------- */
-const IDM = [1, 0, 0, 1, 0, 0];
-const mul = (m, n) => [
-  m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1],
-  m[0]*n[2] + m[2]*n[3], m[1]*n[2] + m[3]*n[3],
-  m[0]*n[4] + m[2]*n[5] + m[4], m[1]*n[4] + m[3]*n[5] + m[5]
-];
-const app = (m, x, y) => [m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]];
-function inv(m) {
-  const d = m[0]*m[3] - m[1]*m[2];
-  if (!d || !isFinite(d)) return null;
-  return [m[3]/d, -m[1]/d, -m[2]/d, m[0]/d, (m[2]*m[5] - m[3]*m[4])/d, (m[1]*m[4] - m[0]*m[5])/d];
-}
-function parseTransform(str) {
-  let m = IDM;
-  if (!str) return m;
-  const re = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g;
-  let k;
-  while ((k = re.exec(str))) {
-    const a = k[2].trim().split(/[\s,]+/).filter(Boolean).map(Number);
-    const v = (i, d) => (a[i] === undefined || isNaN(a[i])) ? d : a[i];
-    let t = IDM;
-    switch (k[1]) {
-      case 'matrix': t = a.length === 6 && a.every(isFinite) ? a : IDM; break;
-      case 'translate': t = [1, 0, 0, 1, v(0, 0), v(1, 0)]; break;
-      case 'scale': t = [v(0, 1), 0, 0, v(1, v(0, 1)), 0, 0]; break;
-      case 'rotate': {
-        const r = v(0, 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
-        t = [c, s, -s, c, 0, 0];
-        if (a.length >= 3) t = mul(mul([1, 0, 0, 1, a[1], a[2]], t), [1, 0, 0, 1, -a[1], -a[2]]);
-        break;
-      }
-      case 'skewX': t = [1, 0, Math.tan(v(0, 0) * Math.PI / 180), 1, 0, 0]; break;
-      case 'skewY': t = [1, Math.tan(v(0, 0) * Math.PI / 180), 0, 1, 0, 0]; break;
-    }
-    m = mul(m, t);
-  }
-  return m;
-}
-
-/* ---------- colour ---------- */
-const cvs1 = document.createElement('canvas'); cvs1.width = cvs1.height = 1;
-const cctx = cvs1.getContext('2d');
-function parseColor(str) {
-  if (!str) return null;
-  cctx.fillStyle = '#000'; cctx.fillStyle = str; const a = cctx.fillStyle;
-  cctx.fillStyle = '#fff'; cctx.fillStyle = str; const b = cctx.fillStyle;
-  if (a !== b) return null;                       // invalid colour string
-  if (a[0] === '#') {
-    return { r: parseInt(a.substr(1, 2), 16), g: parseInt(a.substr(3, 2), 16), b: parseInt(a.substr(5, 2), 16), a: 1 };
-  }
-  const m = /rgba?\(([^)]+)\)/.exec(a);
-  if (!m) return null;
-  const p = m[1].split(',').map(s => parseFloat(s));
-  return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
-}
-const blend = (c, a) => ({ r: c.r * a + 255 * (1 - a), g: c.g * a + 255 * (1 - a), b: c.b * a + 255 * (1 - a) });
-function toCMYK(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const k = 1 - Math.max(r, g, b);
-  if (k >= 1) return [0, 0, 0, 1];
-  return [(1 - r - k) / (1 - k), (1 - g - k) / (1 - k), (1 - b - k) / (1 - k), k];
-}
-
-/* ============================================================
-   Path geometry
-   ============================================================ */
-function arcToCubics(x1, y1, rx, ry, phiDeg, fa, fs, x2, y2) {
-  if (x1 === x2 && y1 === y2) return [];
-  rx = Math.abs(rx); ry = Math.abs(ry);
-  if (!rx || !ry) return null;
-  const phi = phiDeg * Math.PI / 180, cp = Math.cos(phi), sp = Math.sin(phi);
-  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
-  const x1p = cp * dx + sp * dy, y1p = -sp * dx + cp * dy;
-  const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
-  if (lam > 1) { const s = Math.sqrt(lam); rx *= s; ry *= s; }
-  const num = rx*rx*ry*ry - rx*rx*y1p*y1p - ry*ry*x1p*x1p;
-  const den = rx*rx*y1p*y1p + ry*ry*x1p*x1p;
-  let co = den === 0 ? 0 : Math.sqrt(Math.max(0, num / den));
-  if (fa === fs) co = -co;
-  const cxp = co * rx * y1p / ry, cyp = -co * ry * x1p / rx;
-  const cx = cp * cxp - sp * cyp + (x1 + x2) / 2, cy = sp * cxp + cp * cyp + (y1 + y2) / 2;
-  const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
-  const th1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
-  let dth = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
-  if (!fs && dth > 0) dth -= 2 * Math.PI; else if (fs && dth < 0) dth += 2 * Math.PI;
-  const nseg = Math.max(1, Math.ceil(Math.abs(dth) / (Math.PI / 2) - 1e-9));
-  const delta = dth / nseg, t = 4 / 3 * Math.tan(delta / 4);
-  const out = [];
-  let a = th1;
-  const map = (px, py) => [cx + cp * rx * px - sp * ry * py, cy + sp * rx * px + cp * ry * py];
-  for (let i = 0; i < nseg; i++) {
-    const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(a + delta), sB = Math.sin(a + delta);
-    const c1 = map(cA - t * sA, sA + t * cA), c2 = map(cB + t * sB, sB - t * cB), p = map(cB, sB);
-    out.push([c1[0], c1[1], c2[0], c2[1], p[0], p[1]]);
-    a += delta;
-  }
-  out[out.length - 1][4] = x2; out[out.length - 1][5] = y2;
-  return out;
-}
-
-function parsePathData(d) {
-  const segs = [];
-  const n = d.length;
-  let i = 0, cx = 0, cy = 0, sx = 0, sy = 0, lcx = 0, lcy = 0, prev = '';
-  const NUM = /[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/y;
-  const skip = () => { while (i < n && /[\s,]/.test(d[i])) i++; };
-  const num = () => {
-    skip(); NUM.lastIndex = i;
-    const m = NUM.exec(d);
-    if (!m) throw new Error('bad number');
-    i = NUM.lastIndex; return parseFloat(m[0]);
-  };
-  const flag = () => { skip(); const c = d[i]; if (c === '0' || c === '1') { i++; return +c; } throw new Error('bad flag'); };
-  let cmd = null;
-  try {
-    while (true) {
-      skip();
-      if (i >= n) break;
-      const ch = d[i];
-      if (/[a-zA-Z]/.test(ch)) {
-        cmd = ch; i++;
-        if (cmd === 'Z' || cmd === 'z') { if (segs.length) segs.push(['Z']); cx = sx; cy = sy; prev = 'Z'; continue; }
-      } else if (cmd === null || cmd === 'Z' || cmd === 'z') break;
-      if (!segs.length && cmd.toUpperCase() !== 'M') break;
-      const rel = cmd === cmd.toLowerCase();
-      const C = cmd.toUpperCase();
-      switch (C) {
-        case 'M': { let x = num(), y = num(); if (rel) { x += cx; y += cy; } segs.push(['M', x, y]); cx = sx = x; cy = sy = y; cmd = rel ? 'l' : 'L'; prev = 'M'; break; }
-        case 'L': { let x = num(), y = num(); if (rel) { x += cx; y += cy; } segs.push(['L', x, y]); cx = x; cy = y; prev = 'L'; break; }
-        case 'H': { let x = num(); if (rel) x += cx; segs.push(['L', x, cy]); cx = x; prev = 'L'; break; }
-        case 'V': { let y = num(); if (rel) y += cy; segs.push(['L', cx, y]); cy = y; prev = 'L'; break; }
-        case 'C': {
-          let x1 = num(), y1 = num(), x2 = num(), y2 = num(), x = num(), y = num();
-          if (rel) { x1 += cx; y1 += cy; x2 += cx; y2 += cy; x += cx; y += cy; }
-          segs.push(['C', x1, y1, x2, y2, x, y]); lcx = x2; lcy = y2; cx = x; cy = y; prev = 'C'; break;
-        }
-        case 'S': {
-          let x2 = num(), y2 = num(), x = num(), y = num();
-          if (rel) { x2 += cx; y2 += cy; x += cx; y += cy; }
-          const x1 = (prev === 'C') ? 2 * cx - lcx : cx, y1 = (prev === 'C') ? 2 * cy - lcy : cy;
-          segs.push(['C', x1, y1, x2, y2, x, y]); lcx = x2; lcy = y2; cx = x; cy = y; prev = 'C'; break;
-        }
-        case 'Q': {
-          let qx = num(), qy = num(), x = num(), y = num();
-          if (rel) { qx += cx; qy += cy; x += cx; y += cy; }
-          segs.push(['C', cx + 2/3 * (qx - cx), cy + 2/3 * (qy - cy), x + 2/3 * (qx - x), y + 2/3 * (qy - y), x, y]);
-          lcx = qx; lcy = qy; cx = x; cy = y; prev = 'Q'; break;
-        }
-        case 'T': {
-          let x = num(), y = num(); if (rel) { x += cx; y += cy; }
-          const qx = (prev === 'Q') ? 2 * cx - lcx : cx, qy = (prev === 'Q') ? 2 * cy - lcy : cy;
-          segs.push(['C', cx + 2/3 * (qx - cx), cy + 2/3 * (qy - cy), x + 2/3 * (qx - x), y + 2/3 * (qy - y), x, y]);
-          lcx = qx; lcy = qy; cx = x; cy = y; prev = 'Q'; break;
-        }
-        case 'A': {
-          const rx = num(), ry = num(), rot = num(), fa = flag(), fs = flag();
-          let x = num(), y = num(); if (rel) { x += cx; y += cy; }
-          const cs = arcToCubics(cx, cy, rx, ry, rot, fa, fs, x, y);
-          if (cs === null) segs.push(['L', x, y]); else for (const c of cs) segs.push(['C', ...c]);
-          cx = x; cy = y; prev = 'A'; break;
-        }
-        default: i = n;
-      }
-    }
-  } catch (e) { /* keep what was parsed so far, like browsers do */ }
-  return segs;
-}
-
-const K = 0.5522847498;
-function ellipseSegs(cx, cy, rx, ry) {
-  return [['M', cx + rx, cy],
-    ['C', cx + rx, cy + K*ry, cx + K*rx, cy + ry, cx, cy + ry],
-    ['C', cx - K*rx, cy + ry, cx - rx, cy + K*ry, cx - rx, cy],
-    ['C', cx - rx, cy - K*ry, cx - K*rx, cy - ry, cx, cy - ry],
-    ['C', cx + K*rx, cy - ry, cx + rx, cy - K*ry, cx + rx, cy], ['Z']];
-}
-function rectSegs(x, y, w, h, rx, ry) {
-  if (!rx || !ry) return [['M', x, y], ['L', x + w, y], ['L', x + w, y + h], ['L', x, y + h], ['Z']];
-  const kx = K * rx, ky = K * ry;
-  return [['M', x + rx, y], ['L', x + w - rx, y],
-    ['C', x + w - rx + kx, y, x + w, y + ry - ky, x + w, y + ry], ['L', x + w, y + h - ry],
-    ['C', x + w, y + h - ry + ky, x + w - rx + kx, y + h, x + w - rx, y + h], ['L', x + rx, y + h],
-    ['C', x + rx - kx, y + h, x, y + h - ry + ky, x, y + h - ry], ['L', x, y + ry],
-    ['C', x, y + ry - ky, x + rx - kx, y, x + rx, y], ['Z']];
-}
-function xformSegs(segs, m) {
-  return segs.map(s => {
-    if (s[0] === 'Z') return s;
-    const o = [s[0]];
-    for (let i = 1; i < s.length; i += 2) { const p = app(m, s[i], s[i + 1]); o.push(p[0], p[1]); }
-    return o;
-  });
-}
-function bboxOf(segs) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const s of segs) for (let i = 1; i < s.length; i += 2) {
-    x0 = Math.min(x0, s[i]); x1 = Math.max(x1, s[i]); y0 = Math.min(y0, s[i + 1]); y1 = Math.max(y1, s[i + 1]);
-  }
-  return { x0, y0, x1, y1 };
-}
-function psPath(segs) {
-  const o = ['newpath'];
-  for (const s of segs) {
-    if (s[0] === 'M') o.push(f3(s[1]) + ' ' + f3(s[2]) + ' moveto');
-    else if (s[0] === 'L') o.push(f3(s[1]) + ' ' + f3(s[2]) + ' lineto');
-    else if (s[0] === 'C') o.push(s.slice(1).map(f3).join(' ') + ' curveto');
-    else o.push('closepath');
-  }
-  return o.join('\n');
-}
-const polySegs = pts => [['M', pts[0][0], pts[0][1]], ...pts.slice(1).map(p => ['L', p[0], p[1]]), ['Z']];
-
-/* ============================================================
-   CSS / style handling (own resolver, so the SVG can never leak styles into this page)
-   ============================================================ */
-const INHERIT = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap',
-  'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'color', 'visibility', 'clip-rule'];
-const NONINH = ['opacity', 'display', 'clip-path', 'stop-color', 'stop-opacity', 'mask', 'filter'];
-const PROPS = INHERIT.concat(NONINH);
-
-function parseDecls(str) {
-  const o = {};
-  str.split(';').forEach(d => {
-    const i = d.indexOf(':'); if (i < 0) return;
-    const p = d.slice(0, i).trim().toLowerCase();
-    const v = d.slice(i + 1).replace(/!important/i, '').trim();
-    if (p && v) o[p] = v;
-  });
-  return o;
-}
-function specificity(sel) {
-  return (sel.match(/#/g) || []).length * 100 + (sel.match(/\.|\[|:/g) || []).length * 10 + (sel.match(/(^|[\s>+~])[a-zA-Z]/g) || []).length;
-}
-function lenPt(s) {
-  if (!s) return null;
-  const m = /^\s*([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)\s*([a-z%]*)\s*$/i.exec(s);
-  if (!m || m[2] === '%') return null;
-  const v = parseFloat(m[1]);
-  const u = { '': 1, px: 1, pt: 1, pc: 12, mm: 72 / 25.4, cm: 72 / 2.54, in: 72 }[m[2].toLowerCase()];
-  const r = u === undefined ? v : v * u;
-  return r > 0 ? r : null;
-}
-
-/* ============================================================
-   SVG -> EPS
-   ============================================================ */
-function parseSvgText(text) {
-  text = text.replace(/^\uFEFF/, '');
-  let doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-  if (doc.querySelector('parsererror')) {
-    doc = new DOMParser().parseFromString(text.replace(/&nbsp;/g, '&#160;'), 'image/svg+xml');
-    if (doc.querySelector('parsererror')) throw new Error('This file is not valid SVG/XML.');
-  }
-  if (doc.documentElement.localName !== 'svg') throw new Error('No <svg> root element found.');
-  return doc;
-}
-
-function convertSvg(text, name, opts) {
-  const doc = parseSvgText(text);
-  const root = doc.documentElement;
-  const warn = new Set();
-  const stats = { shapes: 0, gradients: 0 };
-
-  /* --- artboard --- */
-  let vb = null;
-  const vbs = root.getAttribute('viewBox');
-  if (vbs) {
-    const a = vbs.trim().split(/[\s,]+/).map(Number);
-    if (a.length === 4 && a.every(isFinite) && a[2] > 0 && a[3] > 0) vb = a;
-  }
-  let W = lenPt(root.getAttribute('width')), H = lenPt(root.getAttribute('height'));
-  if (!vb) vb = [0, 0, W || 300, H || 150];
-  if (!W && !H) { W = vb[2]; H = vb[3]; }
-  else if (W && !H) H = W * vb[3] / vb[2];
-  else if (!W && H) W = H * vb[2] / vb[3];
-  if (opts.targetLong > 0) { const k = opts.targetLong / Math.max(W, H); W *= k; H *= k; }
-  const s0 = Math.min(W / vb[2], H / vb[3]);
-  const tx = (W - vb[2] * s0) / 2, ty = (H - vb[3] * s0) / 2;
-  const BASE = [s0, 0, 0, -s0, tx - vb[0] * s0, H - ty + vb[1] * s0];   // SVG (y down) -> PostScript (y up)
-
-  /* --- id map + stylesheet --- */
-  const ids = {};
-  doc.querySelectorAll('[id]').forEach(e => { ids[e.getAttribute('id')] = e; });
-  const rules = [];
-  let css = '';
-  doc.querySelectorAll('style').forEach(s => { css += s.textContent + '\n'; });
-  css = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import[^;]*;/g, '')
-           .replace(/@[^{;]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
-  const rre = /([^{}]+)\{([^}]*)\}/g; let mm;
-  while ((mm = rre.exec(css))) {
-    const decl = parseDecls(mm[2]);
-    mm[1].split(',').forEach(sel => { sel = sel.trim(); if (sel) rules.push({ sel, decl, spec: specificity(sel), order: rules.length }); });
-  }
-  rules.sort((a, b) => a.spec - b.spec || a.order - b.order);
-
-  function ownStyle(e) {
-    const s = {};
-    for (const p of PROPS) { const v = e.getAttribute(p); if (v !== null) s[p] = v.trim(); }
-    for (const r of rules) { try { if (e.matches(r.sel)) Object.assign(s, r.decl); } catch (_) {} }
-    const st = e.getAttribute('style');
-    if (st) Object.assign(s, parseDecls(st));
-    return s;
-  }
-  const hrefOf = e => e.getAttribute('href') || e.getAttributeNS(XLINK, 'href') || e.getAttribute('xlink:href') || '';
-  const urlId = v => { const m = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/.exec(v || ''); return m ? m[1] : null; };
-  const numAttr = (e, n, d = 0) => { const v = e.getAttribute(n); if (v === null) return d; const x = parseFloat(v); return isNaN(x) ? d : x; };
-
-  /* --- gradients --- */
-  function readGradient(g) {
-    const chain = []; let cur = g, guard = 0;
-    while (cur && guard++ < 10) { chain.push(cur); const h = hrefOf(cur); cur = h && h[0] === '#' ? ids[h.slice(1)] : null; }
-    const attr = n => { for (const e of chain) if (e.hasAttribute(n)) return e.getAttribute(n); return null; };
-    let stopEls = null;
-    for (const e of chain) { const ss = [...e.children].filter(c => c.localName === 'stop'); if (ss.length) { stopEls = ss; break; } }
-    if (!stopEls) return null;
-    let last = 0;
-    const stops = stopEls.map(se => {
-      const st = ownStyle(se);
-      let o = se.getAttribute('offset') || '0'; o = o.trim().endsWith('%') ? parseFloat(o) / 100 : parseFloat(o);
-      o = clamp01(isNaN(o) ? 0 : o); o = Math.max(last, o); last = o;
-      const c = parseColor(st['stop-color'] || 'black') || { r: 0, g: 0, b: 0, a: 1 };
-      let so = parseFloat(st['stop-opacity']); if (isNaN(so)) so = 1;
-      return { o, r: c.r, g: c.g, b: c.b, a: clamp01(so) * (c.a === undefined ? 1 : c.a) };
-    });
-    const units = attr('gradientUnits') || 'objectBoundingBox';
-    const usou = units === 'userSpaceOnUse';
-    const L = (n, def, base) => {
-      const v = attr(n);
-      if (v === null) return def * (usou ? base : 1);
-      const p = v.trim();
-      if (p.endsWith('%')) return parseFloat(p) / 100 * (usou ? base : 1);
-      const x = parseFloat(p); return isNaN(x) ? def * (usou ? base : 1) : x;
-    };
-    const sm = attr('spreadMethod');
-    if (sm && sm !== 'pad') warn.add('Gradient spread modes (reflect/repeat) are treated as "pad".');
-    const gr = { type: g.localName, stops, units, gt: parseTransform(attr('gradientTransform')) };
-    if (g.localName === 'linearGradient') {
-      gr.x1 = L('x1', 0, vb[2]); gr.y1 = L('y1', 0, vb[3]); gr.x2 = L('x2', 1, vb[2]); gr.y2 = L('y2', 0, vb[3]);
-    } else {
-      gr.cx = L('cx', .5, vb[2]); gr.cy = L('cy', .5, vb[3]); gr.r = L('r', .5, Math.sqrt((vb[2] ** 2 + vb[3] ** 2) / 2));
-    }
-    return gr;
-  }
-  function colorAt(stops, t) {
-    if (t <= stops[0].o) return stops[0];
-    const last = stops[stops.length - 1];
-    if (t >= last.o) return last;
-    for (let i = 1; i < stops.length; i++) {
-      if (t <= stops[i].o) {
-        const a = stops[i - 1], b = stops[i], d = b.o - a.o, u = d <= 0 ? 1 : (t - a.o) / d;
-        return { r: a.r + (b.r - a.r) * u, g: a.g + (b.g - a.g) * u, b: a.b + (b.b - a.b) * u, a: a.a + (b.a - a.a) * u };
-      }
-    }
-    return last;
-  }
-
-  /* --- output helpers --- */
-  const out = [];
-  const emit = l => out.push(l);
-  const setColor = c => {
-    if (opts.cmyk) { const q = toCMYK(c.r, c.g, c.b); return q.map(f4).join(' ') + ' setcmykcolor'; }
-    return f4(c.r / 255) + ' ' + f4(c.g / 255) + ' ' + f4(c.b / 255) + ' setrgbcolor';
-  };
-  function resolvePaint(v, inh) {
-    v = (v || '').trim();
-    if (!v || v === 'none') return null;
-    const um = /^url\(\s*['"]?#([^'")\s]+)['"]?\s*\)\s*(.*)$/.exec(v);
-    if (um) {
-      const g = ids[um[1]];
-      if (g && (g.localName === 'linearGradient' || g.localName === 'radialGradient')) {
-        const gr = readGradient(g);
-        if (gr) return gr.stops.length === 1 ? { c: { r: gr.stops[0].r, g: gr.stops[0].g, b: gr.stops[0].b, a: gr.stops[0].a } } : { grad: gr };
-      } else if (g && g.localName === 'pattern') warn.add('Pattern fills are not supported and were skipped.');
-      return um[2] ? resolvePaint(um[2], inh) : null;
-    }
-    if (v.toLowerCase() === 'currentcolor') v = inh.color || 'black';
-    const c = parseColor(v);
-    return c ? { c } : null;
-  }
-
-  function emitGradient(gr, segsU, m, eo, alpha) {
-    const bb = bboxOf(segsU), bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
-    const col = t => { const c = colorAt(gr.stops, t); return blend(c, clamp01(c.a * alpha)); };
-    const dev = xformSegs(segsU, m);
-    let G;
-    if (gr.units === 'objectBoundingBox') {
-      if (bw <= 0 || bh <= 0) return;
-      G = mul([bw, 0, 0, bh, bb.x0, bb.y0], gr.gt);
-    } else G = gr.gt;
-    const Gi = inv(G);
-    const solid = t => { emit(setColor(col(t))); emit(psPath(dev)); emit(eo ? 'eofill' : 'fill'); };
-    if (!Gi) { solid(1); return; }
-    const T = mul(m, G);
-    const corners = [[bb.x0, bb.y0], [bb.x1, bb.y0], [bb.x1, bb.y1], [bb.x0, bb.y1]].map(p => app(Gi, p[0], p[1]));
-    stats.gradients++;
-    const poly = (pts, c) => { emit(setColor(c)); emit(psPath(xformSegs(polySegs(pts), T)) + '\nfill'); };
-    const circ = (cx, cy, r, c) => { emit(setColor(c)); emit(psPath(xformSegs(ellipseSegs(cx, cy, r, r), T)) + '\nfill'); };
-    let body = [];
-    const N = GSTEPS;
-    if (gr.type === 'linearGradient') {
-      const vx = gr.x2 - gr.x1, vy = gr.y2 - gr.y1, L2 = vx * vx + vy * vy;
-      if (!L2) { solid(1); return; }
-      const tv = p => ((p[0] - gr.x1) * vx + (p[1] - gr.y1) * vy) / L2;
-      const ts = corners.map(tv);
-      const tmin = Math.min(...ts) - 0.001, tmax = Math.max(...ts) + 0.001;
-      const rmax = Math.max(...corners.map(p => Math.hypot(p[0] - gr.x1, p[1] - gr.y1)));
-      const vl = Math.sqrt(L2), nx = -vy / vl, ny = vx / vl, E = rmax * 2 + 1;
-      const bands = [];
-      if (tmin < 0) bands.push({ t0: tmin, c: col(0) });
-      for (let i = 0; i < N; i++) bands.push({ t0: i / N, c: col((i + 0.5) / N) });
-      if (tmax > 1) bands.push({ t0: 1, c: col(1) });
-      const tEnd = Math.max(tmax, 1);
-      let started = false;
-      emit('gsave'); emit(psPath(dev)); emit(eo ? 'eoclip' : 'clip'); emit('newpath');
-      bands.forEach((b, i) => {
-        const t1 = i + 1 < bands.length ? bands[i + 1].t0 : tEnd;
-        if (t1 < tmin) return;
-        if (b.t0 > tmax) return;
-        const t0 = started ? b.t0 : Math.min(b.t0, tmin);
-        started = true;
-        const q = t => [gr.x1 + t * vx, gr.y1 + t * vy];
-        const a = q(t0), z = q(tEnd);
-        poly([[a[0] + nx * E, a[1] + ny * E], [z[0] + nx * E, z[1] + ny * E], [z[0] - nx * E, z[1] - ny * E], [a[0] - nx * E, a[1] - ny * E]], b.c);
-      });
-      emit('grestore');
-    } else {
-      if (gr.r <= 0) { solid(1); return; }
-      const tmax = Math.max(...corners.map(p => Math.hypot(p[0] - gr.cx, p[1] - gr.cy))) / gr.r;
-      emit('gsave'); emit(psPath(dev)); emit(eo ? 'eoclip' : 'clip'); emit('newpath');
-      if (tmax > 1) circ(gr.cx, gr.cy, gr.r * tmax * 1.002, col(1));
-      const iMax = Math.min(N - 1, Math.ceil(Math.min(tmax, 1) * N) - 1);
-      for (let i = iMax; i >= 0; i--) circ(gr.cx, gr.cy, gr.r * (i + 1) / N, col((i + 0.5) / N));
-      emit('grestore');
-    }
-  }
-
-  function shapeSegs(e, tag) {
-    switch (tag) {
-      case 'path': return parsePathData(e.getAttribute('d') || '');
-      case 'rect': {
-        const x = numAttr(e, 'x'), y = numAttr(e, 'y'), w = numAttr(e, 'width'), h = numAttr(e, 'height');
-        if (w <= 0 || h <= 0) return null;
-        let rx = e.hasAttribute('rx') ? numAttr(e, 'rx') : null, ry = e.hasAttribute('ry') ? numAttr(e, 'ry') : null;
-        if (rx === null && ry === null) rx = ry = 0; else if (rx === null) rx = ry; else if (ry === null) ry = rx;
-        return rectSegs(x, y, w, h, Math.min(Math.abs(rx), w / 2), Math.min(Math.abs(ry), h / 2));
-      }
-      case 'circle': { const r = numAttr(e, 'r'); return r > 0 ? ellipseSegs(numAttr(e, 'cx'), numAttr(e, 'cy'), r, r) : null; }
-      case 'ellipse': { const rx = numAttr(e, 'rx'), ry = numAttr(e, 'ry'); return rx > 0 && ry > 0 ? ellipseSegs(numAttr(e, 'cx'), numAttr(e, 'cy'), rx, ry) : null; }
-      case 'line': return [['M', numAttr(e, 'x1'), numAttr(e, 'y1')], ['L', numAttr(e, 'x2'), numAttr(e, 'y2')]];
-      case 'polyline': case 'polygon': {
-        const p = (e.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number).filter(v => !isNaN(v));
-        if (p.length < 4) return null;
-        const s = [['M', p[0], p[1]]];
-        for (let i = 2; i + 1 < p.length; i += 2) s.push(['L', p[i], p[i + 1]]);
-        if (tag === 'polygon') s.push(['Z']);
-        return s;
-      }
-    }
-    return null;
-  }
-
-  function buildClip(ce, m) {
-    if (ce.getAttribute('clipPathUnits') === 'objectBoundingBox') { warn.add('clipPathUnits="objectBoundingBox" is not supported; that clip was ignored.'); return undefined; }
-    const cm = mul(m, parseTransform(ce.getAttribute('transform')));
-    let segs = [], eo = false;
-    for (const ch of ce.children) {
-      const tag = ch.localName;
-      const cs = ownStyle(ch);
-      if (cs.display === 'none') continue;
-      let cmm = mul(cm, parseTransform(ch.getAttribute('transform')));
-      let target = ch, ttag = tag;
-      if (tag === 'use') {
-        const h = hrefOf(ch); const t = h[0] === '#' ? ids[h.slice(1)] : null; if (!t) continue;
-        cmm = mul(cmm, [1, 0, 0, 1, numAttr(ch, 'x'), numAttr(ch, 'y')]); target = t; ttag = t.localName;
-        cmm = mul(cmm, parseTransform(t.getAttribute('transform')));
-      }
-      const s = shapeSegs(target, ttag);
-      if (s && s.length) segs = segs.concat(xformSegs(s, cmm));
-      if ((cs['clip-rule'] || '') === 'evenodd') eo = true;
-    }
-    return { segs, eo };
-  }
-
-  function drawShape(e, tag, inh, m, op) {
-    const segsU = shapeSegs(e, tag);
-    if (!segsU || !segsU.length) return;
-    if (inh.visibility === 'hidden' || inh.visibility === 'collapse') return;
-    const eo = (inh['fill-rule'] || '') === 'evenodd';
-    const foRaw = parseFloat(inh['fill-opacity']), soRaw = parseFloat(inh['stroke-opacity']);
-    const fo = clamp01(isNaN(foRaw) ? 1 : foRaw) * op, so = clamp01(isNaN(soRaw) ? 1 : soRaw) * op;
-    const fillP = tag === 'line' ? null : resolvePaint(inh.fill === undefined ? 'black' : inh.fill, inh);
-    const strokeP = resolvePaint(inh.stroke === undefined ? 'none' : inh.stroke, inh);
-    const dev = xformSegs(segsU, m);
-    stats.shapes++;
-    let fillDone = false, fillSolidText = null;
-
-    if (fillP && fillP.c) {
-      const a = clamp01(fillP.c.a * fo);
-      if (a > 0) {
-        if (a < 1) warn.add('Transparency was flattened (blended onto white) — plain EPS has no opacity.');
-        fillSolidText = setColor(blend(fillP.c, a));
-      }
-    } else if (fillP && fillP.grad) {
-      if (fo < 1) warn.add('Transparency was flattened (blended onto white) — plain EPS has no opacity.');
-      emitGradient(fillP.grad, segsU, m, eo, fo);
-      fillDone = true;
-    }
-
-    // stroke
-    let strokeText = null;
-    if (strokeP) {
-      let sc = strokeP.c;
-      if (strokeP.grad) { sc = colorAt(strokeP.grad.stops, 0.5); warn.add('Gradient strokes were converted to a single solid colour.'); }
-      const a = clamp01(sc.a * so);
-      let w = parseFloat(inh['stroke-width']); if (isNaN(w)) w = 1;
-      const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-      w *= scale;
-      if (a > 0 && w > 0) {
-        if (a < 1) warn.add('Transparency was flattened (blended onto white) — plain EPS has no opacity.');
-        const cap = { butt: 0, round: 1, square: 2 }[inh['stroke-linecap']] ?? 0;
-        const join = { miter: 0, round: 1, bevel: 2 }[inh['stroke-linejoin']] ?? 0;
-        let ml = parseFloat(inh['stroke-miterlimit']); if (isNaN(ml) || ml < 1) ml = 4;
-        const lines = [setColor(blend(sc, a)), f3(w) + ' setlinewidth', cap + ' setlinecap', join + ' setlinejoin', f3(ml) + ' setmiterlimit'];
-        let da = (inh['stroke-dasharray'] || '').trim();
-        if (da && da !== 'none') {
-          let arr = da.split(/[\s,]+/).map(parseFloat).filter(v => !isNaN(v) && v >= 0);
-          if (arr.length && arr.some(v => v > 0)) {
-            if (arr.length % 2) arr = arr.concat(arr);
-            lines.push('[' + arr.map(v => f3(v * scale)).join(' ') + '] ' + f3((parseFloat(inh['stroke-dashoffset']) || 0) * scale) + ' setdash');
-          } else lines.push('[] 0 setdash');
-        } else lines.push('[] 0 setdash');
-        strokeText = lines.join('\n');
-      }
-    }
-
-    const P = psPath(dev), fillOp = eo ? 'eofill' : 'fill';
-    if (fillSolidText && strokeText) {
-      emit(P); emit('gsave'); emit(fillSolidText); emit(fillOp); emit('grestore'); emit(strokeText); emit('stroke');
-    } else if (fillSolidText) {
-      emit(fillSolidText); emit(P); emit(fillOp);
-    } else if (strokeText) {
-      emit(P); emit(strokeText); emit('stroke');
-    } else if (fillDone) { /* gradient only */ }
-    if (fillDone && strokeText) { emit(P); emit(strokeText); emit('stroke'); }
-  }
-
-  /* --- tree walk --- */
-  let depth = 0;
-  function walkChildren(node, st) { for (const c of node.children) walk(c, st); }
-  function walk(e, st, isRoot) {
-    if (e.nodeType !== 1 || depth > 60) return;
-    const tag = e.localName;
-    const own = ownStyle(e);
-    if (own.display === 'none') return;
-    if (['defs', 'clipPath', 'mask', 'symbol', 'linearGradient', 'radialGradient', 'pattern', 'style', 'title', 'desc', 'metadata', 'marker', 'filter', 'script', 'foreignObject'].includes(tag)) return;
-    if (own.mask && own.mask !== 'none') warn.add('Masks are not supported and were ignored.');
-    if (own.filter && own.filter !== 'none') warn.add('Filters/effects (blur, shadows…) are not supported and were ignored.');
-    const inh = Object.assign({}, st.inh);
-    for (const p of INHERIT) if (own[p] !== undefined && own[p] !== 'inherit') inh[p] = own[p];
-    const m = mul(st.m, parseTransform(e.getAttribute('transform')));
-    let op = st.op;
-    if (own.opacity !== undefined) { const o = parseFloat(own.opacity); if (!isNaN(o)) op *= clamp01(o); }
-
-    let clipped = false;
-    const cpv = own['clip-path'];
-    if (cpv && cpv !== 'none') {
-      const id = urlId(cpv), ce = id && ids[id];
-      if (ce && ce.localName === 'clipPath') {
-        const cl = buildClip(ce, m);
-        if (cl === null || (cl && !cl.segs.length)) return;            // clipped away entirely
-        if (cl) { emit('gsave'); emit(psPath(cl.segs)); emit(cl.eo ? 'eoclip' : 'clip'); emit('newpath'); clipped = true; }
-      }
-    }
-    depth++;
-    const s2 = { m, inh, op };
-    switch (tag) {
-      case 'svg':
-        if (isRoot) walkChildren(e, s2);
-        else walkChildren(e, { m: mul(m, [1, 0, 0, 1, numAttr(e, 'x'), numAttr(e, 'y')]), inh, op });
-        break;
-      case 'g': case 'a': walkChildren(e, s2); break;
-      case 'switch': { const first = [...e.children].find(c => c.nodeType === 1); if (first) walk(first, s2); break; }
-      case 'use': {
-        const h = hrefOf(e), t = h[0] === '#' ? ids[h.slice(1)] : null;
-        if (!t) break;
-        const um = mul(m, [1, 0, 0, 1, numAttr(e, 'x'), numAttr(e, 'y')]);
-        const s3 = { m: um, inh, op };
-        if (t.localName === 'symbol' || t.localName === 'svg') walkChildren(t, s3); else walk(t, s3);
-        break;
-      }
-      case 'path': case 'rect': case 'circle': case 'ellipse': case 'line': case 'polyline': case 'polygon':
-        drawShape(e, tag, inh, m, op); break;
-      case 'text': warn.add('<text> found — text is NOT exported. Convert text to outlines in your editor first (stock sites require it).'); break;
-      case 'image': warn.add('Embedded raster <image> elements are not exported.'); break;
-    }
-    depth--;
-    if (clipped) emit('grestore');
-  }
-
-  const inh0 = {};
-  walk(root, { m: BASE, inh: inh0, op: 1 }, true);
-  if (!stats.shapes) throw new Error('No drawable vector shapes were found in this SVG.');
-
-  /* --- assemble EPS --- */
-  const esc = s => String(s).replace(/[^\x20-\x7E]/g, '_').replace(/([()\\])/g, '\\$1');
-  const now = new Date();
-  const pad = n => String(n).padStart(2, '0');
-  const h12 = now.getHours() % 12 || 12;
-  const date = `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()} ${h12}:${pad(now.getMinutes())} ${now.getHours() >= 12 ? 'PM' : 'AM'}`;
-  const bbW = Math.ceil(W), bbH = Math.ceil(H);
-  const head = [
-    '%!PS-Adobe-3.0 EPSF-3.0',
-    ...(opts.aiHeader
-      ? ['%%Creator: Adobe Illustrator(R) 10.0', '%%AI8_CreatorVersion: 10.0', '%%For: (SVG to EPS Converter) ()']
-      : ['%%Creator: SVG to EPS Converter']),
-    '%%Title: (' + esc(name.replace(/\.svg$/i, '') + '.eps') + ')',
-    '%%CreationDate: ' + date,
-    `%%BoundingBox: 0 0 ${bbW} ${bbH}`,
-    `%%HiResBoundingBox: 0 0 ${f3(W)} ${f3(H)}`,
-    ...(opts.aiHeader ? ['%%DocumentProcessColors: Cyan Magenta Yellow Black'] : []),
-    '%%LanguageLevel: 2',
-    '%%Pages: 1',
-    '%%EndComments',
-    '%%BeginProlog',
-    '%%EndProlog',
-    '%%BeginSetup',
-    '%%EndSetup',
-    '%%Page: 1 1',
-    `%%PageBoundingBox: 0 0 ${bbW} ${bbH}`,
-    '%%BeginPageSetup',
-    '%%EndPageSetup',
-    'gsave',
-    `newpath 0 0 moveto ${bbW} 0 lineto ${bbW} ${bbH} lineto 0 ${bbH} lineto closepath clip newpath`,
-    '1 setflat'
-  ];
-  const tail = ['grestore', 'showpage', '%%PageTrailer', '%%Trailer', '%%EOF', ''];
-  return { eps: head.concat(out, tail).join('\n'), W, H, vb, warnings: [...warn], stats };
-}
-
-/* ============================================================
-   JPG preview (>= N px on the longest side, >= M bytes)
-   ============================================================ */
-function svgDataUrl(text, vb, pw, ph) {
-  const doc = new DOMParser().parseFromString(text.replace(/^\uFEFF/, ''), 'image/svg+xml');
-  const r = doc.documentElement;
-  r.setAttribute('viewBox', vb.join(' '));
-  r.setAttribute('width', pw); r.setAttribute('height', ph);
-  r.removeAttribute('x'); r.removeAttribute('y');
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(doc));
-}
-const loadImg = src => new Promise((res, rej) => {
-  const i = new Image();
-  i.onload = () => res(i);
-  i.onerror = () => rej(new Error('The browser could not render this SVG for the JPG preview.'));
-  i.src = src;
-});
-async function renderCanvas(text, vb, pw, ph) {
-  const img = await loadImg(svgDataUrl(text, vb, pw, ph));
-  const c = document.createElement('canvas'); c.width = pw; c.height = ph;
-  const x = c.getContext('2d');
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, pw, ph);
-  x.drawImage(img, 0, 0, pw, ph);
-  return c;
-}
-const canvasBlob = (c, q) => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('JPEG encoding failed.')), 'image/jpeg', q));
-
-async function makePreview(text, info, o) {
-  const aspect = info.W / info.H;
-  const MAXPX = 10000;
-  // L = the SHORTEST side; the longest side follows the aspect ratio and is capped at 10000 px
-  const dims = L => {
-    let w, h;
-    if (aspect >= 1) { h = L; w = Math.round(L * aspect); } else { w = L; h = Math.round(L / aspect); }
-    const big = Math.max(w, h);
-    if (big > MAXPX) { const k = MAXPX / big; w = Math.floor(w * k); h = Math.floor(h * k); }
-    return [Math.max(1, w), Math.max(1, h)];
-  };
-  const notes = [];
-  const done = (canvas, blob, pw, ph) => ({ canvas, blob, pw, ph, notes, reached: blob.size >= o.minBytes });
-  let [pw, ph] = dims(o.minPx);
-  if (Math.min(pw, ph) < o.minPx) notes.push('Extreme aspect ratio: both sides cannot be ≥ ' + o.minPx + ' px while staying ≤ 10000 px');
-  let canvas = await renderCanvas(text, info.vb, pw, ph), blob;
-  for (const q of [0.92, 0.97, 1]) {
-    blob = await canvasBlob(canvas, q);
-    if (blob.size >= o.minBytes) { if (q > 0.92) notes.push('JPEG quality raised to ' + Math.round(q * 100) + '%'); return done(canvas, blob, pw, ph); }
-  }
-  if (o.enlarge) {
-    const seen = new Set([o.minPx]);
-    for (const k of [1.25, 1.5, 2]) {
-      const L = Math.min(MAXPX, Math.round(o.minPx * k));
-      if (seen.has(L)) continue; seen.add(L);
-      [pw, ph] = dims(L);
-      canvas = await renderCanvas(text, info.vb, pw, ph);
-      for (const q of [0.95, 1]) {
-        blob = await canvasBlob(canvas, q);
-        if (blob.size >= o.minBytes) { notes.push(`Enlarged to ${pw}×${ph}px to reach the size`); return done(canvas, blob, pw, ph); }
-      }
-    }
-    notes.push(`Enlarged to ${pw}×${ph}px`);
-  }
-  if (o.grain) {
-    const ctx = canvas.getContext('2d');
-    const base = ctx.getImageData(0, 0, pw, ph);
-    for (const amp of [1, 2, 3, 4, 6, 8]) {
-      const d = new ImageData(new Uint8ClampedArray(base.data), pw, ph), px = d.data;
-      for (let i = 0; i < px.length; i += 4) {
-        px[i] += (Math.random() * 2 - 1) * amp; px[i + 1] += (Math.random() * 2 - 1) * amp; px[i + 2] += (Math.random() * 2 - 1) * amp;
-      }
-      ctx.putImageData(d, 0, 0);
-      blob = await canvasBlob(canvas, 0.95);
-      if (blob.size >= o.minBytes) { notes.push('Invisible grain added (±' + amp + '/255)'); return done(canvas, blob, pw, ph); }
-    }
-    notes.push('Grain added but the size was still not reached');
-  }
-  return done(canvas, blob, pw, ph);
-}
-function thumbOf(canvas) {
-  const w = 480, h = Math.max(1, Math.round(canvas.height * w / canvas.width));
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  c.getContext('2d').drawImage(canvas, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', 0.85);
-}
-
-/* ============================================================
-   EPS preview bitmap (standard EPSI %%BeginPreview block) — raises the EPS
-   file size legitimately so it meets the stock site's minimum
-   ============================================================ */
-const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
-function previewBlock(gray, pw, ph) {
-  const per = 64, lines = Math.ceil(gray.length / per);
-  const out = ['%%BeginPreview: ' + pw + ' ' + ph + ' 8 ' + lines];
-  for (let i = 0; i < gray.length; i += per) {
-    let l = '% ';
-    const end = Math.min(gray.length, i + per);
-    for (let j = i; j < end; j++) l += HEX[gray[j]];
-    out.push(l);
-  }
-  out.push('%%EndPreview');
-  return out.join('\n') + '\n';
-}
-function addEpsPreview(eps, canvas, info, minBytes) {
-  if (eps.length >= minBytes) return { eps, added: 0 };
-  const aspect = info.W / info.H;
-  let px = Math.ceil((minBytes - eps.length) / 2.046875) + 2000, res = eps, pw = 0, ph = 0;
-  for (let tries = 0; tries < 4; tries++) {
-    px = Math.min(px, 40e6);
-    ph = Math.max(1, Math.ceil(Math.sqrt(px / aspect))); pw = Math.max(1, Math.ceil(px / ph));
-    const c = document.createElement('canvas'); c.width = pw; c.height = ph;
-    const x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, pw, ph);
-    x.imageSmoothingQuality = 'high';
-    x.drawImage(canvas, 0, 0, pw, ph);
-    const d = x.getImageData(0, 0, pw, ph).data, gray = new Uint8Array(pw * ph);
-    for (let i = 0, j = 0; i < d.length; i += 4, j++) gray[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
-    res = eps.replace('\n%%EndComments\n', '\n' + previewBlock(gray, pw, ph) + '%%EndComments\n');
-    if (res.length >= minBytes) break;
-    px += (minBytes - res.length) / 2 + 2000;
-  }
-  return { eps: res, added: res.length - eps.length, pw, ph };
-}
-
-/* ============================================================
-   Saving files
-   ============================================================ */
-let dl = null;   // `downloads` capability, when running as a published Claude artifact
-(async () => {
-  try { if (window.claude && window.claude.use) dl = await window.claude.use('downloads'); } catch (_) { dl = null; }
-  render();
-})();
-
-async function saveBlob(filename, blob) {
-  if (dl) {
-    try { await dl.save({ filename, data: blob }); toast('Saved ' + filename); }
-    catch (e) {
-      if (e && e.code === 'declined') return;
-      toast('Could not save: ' + ((e && e.message) || 'unknown error'));
-    }
-    return;
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-const baseName = n => n.replace(/\.svg$/i, '').replace(/[^\w\-. ]+/g, '_') || 'design';
-async function zipOf(items) {
-  if (typeof JSZip === 'undefined') throw new Error('ZIP library failed to load (check your connection).');
-  const zip = new JSZip(), used = {};
-  for (const r of items) {
-    let b = baseName(r.name); if (used[b]) b += '_' + (++used[b]); else used[b] = 1;
-    zip.file(b + '.eps', r.epsBlob);
-    zip.file(b + '.jpg', r.jpgBlob);
-  }
-  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-}
-
-/* ============================================================
-   Demo authentication and admin navigation
-   This static build stores only a demo session in browser storage.
-   ============================================================ */
-const authScreen = $('#authScreen'), appShell = $('#appShell');
-function openPage(page) {
-  const admin = page === 'admin';
-  $('#workspacePage').hidden = admin; $('#results').hidden = admin; $('#dlnote').hidden = admin; $('#adminPage').hidden = !admin;
-  $('#workspaceNav').classList.toggle('active', !admin); $('#adminNav').classList.toggle('active', admin);
-}
-function showLogin() { appShell.hidden = true; authScreen.hidden = false; $('#loginEmail').focus(); }
-function closeLogin() { authScreen.hidden = true; appShell.hidden = false; openPage('workspace'); }
-$('#loginForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const email = $('#loginEmail').value.trim();
-  if (!email || $('#loginPassword').value.length < 6) { $('#loginError').textContent = 'Enter a valid email and a password of at least 6 characters.'; return; }
-  $('#loginError').textContent = '';
-  const name = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-  $('#userName').textContent = name || 'User'; $('#userRole').textContent = 'Member'; $('#userAvatar').textContent = (name || 'U').split(' ').map(x => x[0]).join('').slice(0,2);
-  closeLogin(); toast('Signed in as ' + email);
-});
-$('#forgotButton').addEventListener('click', () => { $('#loginError').textContent = 'Password recovery requires a connected authentication service.'; });
-$('#logoutButton').addEventListener('click', () => { $('#userName').textContent = 'Guest'; $('#userRole').textContent = 'Local mode'; $('#userAvatar').textContent = 'G'; toast('Signed out'); });
-$('#loginNav').addEventListener('click', showLogin); $('#continueGuest').addEventListener('click', closeLogin);
-$('#workspaceNav').addEventListener('click', () => openPage('workspace')); $('#adminNav').addEventListener('click', () => openPage('admin'));
-$('#exportReport').addEventListener('click', () => saveBlob('vectorforge-report.csv', new Blob(['Metric,Value\nTotal users,1284\nActive today,96\nTotal conversions,8642\nSuccess rate,99.2%'], {type:'text/csv'})));
-openPage('workspace');
-
-/* ============================================================
-   UI
-   ============================================================ */
-const results = [];   // {id, name, status:'busy'|'ok'|'error', ...}
-let seq = 0;
-
-function readOpts() {
-  const val = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) ? d : v; };
-  const unit = $('#unit').value === 'MB' ? 1048576 : 1024;
-  return {
-    cmyk: $('#mode').value === 'cmyk',
-    aiHeader: $('#hdr').value === 'ai',
-    targetLong: Math.max(0, val('#target', 0)),
-    minPx: Math.min(10000, Math.max(100, Math.round(val('#minpx', 2000)))),
-    minBytes: Math.max(0, val('#minsize', 0.5)) * unit,
-    epsMinBytes: Math.max(0, val('#epsmin', 0.5)) * 1048576,
-    epsPad: $('#epspad').checked,
-    enlarge: $('#enlarge').checked,
-    grain: $('#grain').checked
-  };
-}
-
-async function processFile(file) {
-  const r = { id: ++seq, name: file.name, status: 'busy' };
-  results.push(r); render();
-  try {
-    const o = readOpts();
-    const text = await file.text();
-    const info = convertSvg(text, file.name, o);
-    r.info = info; r.opts = o;
-    const pv = await makePreview(text, info, o);
-    let epsText = info.eps;
-    if (o.epsPad && o.epsMinBytes) {
-      // 5 % safety margin: the site may count MB as 1,000,000 or 1,048,576 bytes
-      const ep = addEpsPreview(epsText, pv.canvas, info, Math.ceil(o.epsMinBytes * 1.05));
-      epsText = ep.eps;
-      r.epsNote = ep.added ? 'EPS preview bitmap embedded (' + ep.pw + '×' + ep.ph + ' gray) to reach the minimum size' : '';
-    }
-    r.epsBlob = new Blob([epsText], { type: 'application/postscript' });
-    r.jpgBlob = pv.blob; r.pw = pv.pw; r.ph = pv.ph; r.notes = pv.notes; r.reached = pv.reached;
-    r.thumb = thumbOf(pv.canvas);
-    r.status = 'ok';
-  } catch (e) {
-    r.status = 'error'; r.error = (e && e.message) || String(e);
-  }
-  render();
-}
-
-async function handleFiles(list) {
-  const files = [...list].filter(f => /\.svg$/i.test(f.name) || f.type === 'image/svg+xml');
-  if (!files.length) { toast('Please choose .svg files.'); return; }
-  for (const f of files) await processFile(f);       // sequential keeps memory low
-}
-
-function render() {
-  const box = $('#results');
-  box.replaceChildren();
-  const ready = results.filter(r => r.status === 'ok');
-  if (results.length) {
-    box.append(el('div', { class: 'bar' },
-      el('h2', { text: 'Results (' + results.length + ')' }),
-      el('div', { class: 'actions', style: 'margin:0' },
-        ready.length > 1 && el('button', { class: 'primary', onclick: async () => {
-          try { await saveBlob('svg-to-eps10.zip', await zipOf(ready)); } catch (e) { toast(e.message); }
-        }, text: 'Download all (.zip)' }),
-        el('button', { onclick: () => { results.length = 0; render(); }, text: 'Clear' }))));
-  }
-  results.forEach(r => box.append(card(r)));
-  $('#dlnote').textContent = dl
-    ? 'Note: in this view the browser cannot save a bare .eps file, so each download is a ZIP containing the .eps and the .jpg preview (unzip and upload both).'
-    : '';
-}
-
-function card(r) {
-  if (r.status === 'busy') {
-    return el('div', { class: 'card item', style: 'grid-template-columns:1fr' },
-      el('div', { class: 'busy' }, el('span', { class: 'spin' }), 'Converting ' + r.name + '…'));
-  }
-  if (r.status === 'error') {
-    return el('div', { class: 'card item', style: 'grid-template-columns:1fr' },
-      el('div', { class: 'name', text: r.name }), el('div', { class: 'err', text: r.error }));
-  }
-  const o = r.opts;
-  const epsOk = r.epsBlob.size >= o.epsMinBytes && r.epsBlob.size <= 80 * 1048576;
-  const pxOk = Math.min(r.pw, r.ph) >= o.minPx && Math.max(r.pw, r.ph) <= 10000, sizeOk = r.jpgBlob.size >= o.minBytes;
-  const b = baseName(r.name);
-  return el('div', { class: 'card item' },
-    el('div', { class: 'thumb' }, el('img', { src: r.thumb, alt: 'Preview of ' + r.name })),
-    el('div', {},
-      el('div', { class: 'name', text: r.name }),
-      el('div', { class: 'chips' },
-        el('span', { class: 'chip ' + (epsOk ? 'ok' : 'bad'), text: (epsOk ? '✓ ' : '✗ ') + 'EPS ' + fmtBytes(r.epsBlob.size) + ' · ' + Math.round(r.info.W) + '×' + Math.round(r.info.H) + ' pt' }),
-        el('span', { class: 'chip ' + (o.cmyk ? 'warn' : 'ok'), text: (o.cmyk ? 'CMYK (Freepik needs RGB)' : '✓ RGB') + ' · ' + r.info.stats.shapes + ' shapes' + (r.info.stats.gradients ? ' · ' + r.info.stats.gradients + ' gradients' : '') }),
-        el('span', { class: 'chip ' + (pxOk ? 'ok' : 'bad'), text: (pxOk ? '✓ ' : '✗ ') + 'JPG ' + r.pw + '×' + r.ph + ' px' }),
-        el('span', { class: 'chip ' + (sizeOk ? 'ok' : 'bad'), text: (sizeOk ? '✓ ' : '✗ ') + 'JPG ' + fmtBytes(r.jpgBlob.size) })),
-      (r.notes && r.notes.length) || r.epsNote ? el('div', { class: 'hint', text: [].concat(r.notes || [], r.epsNote || []).join(' · ') }) : null,
-      r.info.warnings.length ? el('div', { class: 'warns' }, r.info.warnings.map(w => el('div', { text: '⚠ ' + w }))) : null,
-      el('div', { class: 'actions' },
-        el('button', { class: 'primary', onclick: async () => {
-          try { await saveBlob(b + '.zip', await zipOf([r])); } catch (e) { toast(e.message); }
-        }, text: 'Download EPS + JPG (.zip)' }),
-        el('button', { onclick: () => saveBlob(b + '.jpg', r.jpgBlob), text: 'JPG only' }),
-        !dl ? el('button', { onclick: () => saveBlob(b + '.eps', r.epsBlob), text: 'EPS only' }) : null)));
-}
-
-/* --- drop zone --- */
-const drop = $('#drop'), fileIn = $('#file');
-drop.addEventListener('click', () => fileIn.click());
-drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileIn.click(); } });
-fileIn.addEventListener('change', () => { handleFiles(fileIn.files); fileIn.value = ''; });
-['dragenter', 'dragover'].forEach(t => window.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave', 'drop'].forEach(t => window.addEventListener(t, e => { e.preventDefault(); if (t === 'drop' || e.target === document.documentElement) drop.classList.remove('over'); }));
-window.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
-</script>
-</body>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <noscript
+      ><div class="noscript">
+        VectorForge needs JavaScript to convert and preview artwork locally.
+      </div></noscript
+    >
+  </body>
 </html>
