@@ -998,7 +998,7 @@
       width: vb[2],
       height: vb[3],
       vb,
-      artboard: vb.slice(),
+      artboard: [0, 0, vb[2], vb[3]],
       artboardSource: source,
       shapes,
       gradients: root.querySelectorAll("linearGradient, radialGradient").length,
@@ -1238,17 +1238,11 @@
         Number.isFinite(target) && target > 0
           ? target / Math.max(vb[2], vb[3])
           : 1;
-    const artboard = [vb[0], vb[1], vb[2] * scale, vb[3] * scale],
-      [X, Y, W, H] = artboard;
-    // Keep the SVG origin in the EPS bounds, but flip y within that artboard.
-    const BASE = [
-      scale,
-      0,
-      0,
-      -scale,
-      X - vb[0] * scale,
-      Y + H + vb[1] * scale,
-    ];
+    const W = vb[2] * scale,
+      H = vb[3] * scale,
+      artboard = [0, 0, W, H];
+    // Normalize the SVG viewport origin to EPS (0, 0), then flip y within it.
+    const BASE = [scale, 0, 0, -scale, -vb[0] * scale, H + vb[1] * scale];
 
     /* --- id map --- */
     const ids = {};
@@ -2110,12 +2104,13 @@
       const P = psPath(dev),
         fillOp = eo ? "eofill" : "fill";
       if (fillSolidText && strokeText) {
-        emit(P);
-        emit("gsave");
         emit(fillSolidText);
+        emit(P);
         emit(fillOp);
-        emit("grestore");
+        // fill consumes the current path; rebuild it for the stroke without
+        // changing the master clipping graphics state.
         emit(strokeText);
+        emit(P);
         emit("stroke");
       } else if (fillSolidText) {
         emit(fillSolidText);
@@ -2287,16 +2282,15 @@
     }
 
     const generatedBackground = resolveEpsBackground();
-    const x = artboardNumber(X),
-      y = artboardNumber(Y),
+    const x = "0",
+      y = "0",
       w = artboardNumber(W),
       h = artboardNumber(H),
-      right = artboardNumber(X + W),
-      top = artboardNumber(Y + H);
+      box = [x, y, w, h].join(" ");
     if (generatedBackground) {
       emit(setColor(generatedBackground));
       emit(
-        `newpath ${x} ${y} moveto ${right} ${y} lineto ${right} ${top} lineto ${x} ${top} lineto closepath fill`,
+        `newpath ${x} ${y} moveto ${w} ${y} lineto ${w} ${h} lineto ${x} ${h} lineto closepath fill`,
       );
       stats.shapes++;
     }
@@ -2314,13 +2308,6 @@
     const pad = (n) => String(n).padStart(2, "0");
     const h12 = now.getHours() % 12 || 12;
     const date = `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()} ${h12}:${pad(now.getMinutes())} ${now.getHours() >= 12 ? "PM" : "AM"}`;
-    const integerBox = [
-      Math.floor(Number(x)),
-      Math.floor(Number(y)),
-      Math.ceil(Number(right)),
-      Math.ceil(Number(top)),
-    ].join(" ");
-    const highResBox = [x, y, right, top].join(" ");
     const head = [
       "%!PS-Adobe-3.0 EPSF-3.0",
       ...(opts.aiHeader
@@ -2332,8 +2319,8 @@
         : ["%%Creator: SVG to EPS Converter"]),
       "%%Title: (" + esc(name.replace(/\.svg$/i, "") + ".eps") + ")",
       "%%CreationDate: " + date,
-      `%%BoundingBox: ${integerBox}`,
-      `%%HiResBoundingBox: ${highResBox}`,
+      `%%BoundingBox: ${box}`,
+      `%%HiResBoundingBox: ${box}`,
       ...(opts.aiHeader
         ? ["%%DocumentProcessColors: Cyan Magenta Yellow Black"]
         : []),
@@ -2345,15 +2332,19 @@
       "%%BeginSetup",
       "%%EndSetup",
       "%%Page: 1 1",
-      `%%PageBoundingBox: ${integerBox}`,
+      `%%PageBoundingBox: ${box}`,
       "%%BeginPageSetup",
       "%%EndPageSetup",
+    ];
+    // Keep the master clip outside every emitted layer, including the final one.
+    const artwork = [
       "gsave",
       `${x} ${y} moveto ${w} 0 rlineto 0 ${h} rlineto ${artboardNumber(-W)} 0 rlineto closepath clip newpath`,
       "1 setflat",
+      ...out,
+      "grestore",
     ];
     const tail = [
-      "grestore",
       "showpage",
       "%%PageTrailer",
       "%%Trailer",
@@ -2361,7 +2352,7 @@
       "",
     ];
     return {
-      eps: head.concat(out, tail).join("\n"),
+      eps: head.concat(artwork, tail).join("\n"),
       W,
       H,
       vb,
