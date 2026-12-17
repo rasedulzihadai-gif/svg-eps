@@ -8,6 +8,21 @@
   const f3 = (n) => String(+n.toFixed(3));
   const f4 = (n) => String(+n.toFixed(4));
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  // Keep artboard coordinates precise and emit plain PostScript decimals.
+  function artboardNumber(n) {
+    const value = Number(n.toPrecision(15));
+    if (!value) return "0";
+    const [mantissa, exponent] = String(value).split("e");
+    if (exponent === undefined) return mantissa;
+    const negative = mantissa[0] === "-" ? "-" : "";
+    const [whole, fraction = ""] = mantissa.replace(/^-/, "").split(".");
+    const digits = whole + fraction;
+    const point = whole.length + Number(exponent);
+    if (point <= 0) return negative + "0." + "0".repeat(-point) + digits;
+    if (point >= digits.length)
+      return negative + digits + "0".repeat(point - digits.length);
+    return negative + digits.slice(0, point) + "." + digits.slice(point);
+  }
 
   function fmtBytes(n) {
     if (n < 1024) return n + " B";
@@ -536,9 +551,12 @@
   function psPath(segs) {
     const o = ["newpath"];
     for (const s of segs) {
-      if (s[0] === "M") o.push(f3(s[1]) + " " + f3(s[2]) + " moveto");
-      else if (s[0] === "L") o.push(f3(s[1]) + " " + f3(s[2]) + " lineto");
-      else if (s[0] === "C") o.push(s.slice(1).map(f3).join(" ") + " curveto");
+      if (s[0] === "M")
+        o.push(artboardNumber(s[1]) + " " + artboardNumber(s[2]) + " moveto");
+      else if (s[0] === "L")
+        o.push(artboardNumber(s[1]) + " " + artboardNumber(s[2]) + " lineto");
+      else if (s[0] === "C")
+        o.push(s.slice(1).map(artboardNumber).join(" ") + " curveto");
       else o.push("closepath");
     }
     return o.join("\n");
@@ -579,6 +597,19 @@
     "filter",
     "background",
     "background-color",
+    "x",
+    "y",
+    "width",
+    "height",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
   ];
   const PROPS = INHERIT.concat(NONINH);
 
@@ -603,8 +634,8 @@
       (sel.match(/(^|[\s>+~])[a-zA-Z]/g) || []).length
     );
   }
-  function lenPt(s) {
-    if (!s) return null;
+  function svgLength(s) {
+    if (s === null || s === undefined || s === "") return null;
     const m =
       /^\s*([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)\s*([a-z%]*)\s*$/i.exec(
         s,
@@ -619,9 +650,37 @@
       mm: 72 / 25.4,
       cm: 72 / 2.54,
       in: 72,
+      q: 72 / 101.6,
     }[m[2].toLowerCase()];
     const r = u === undefined ? v : v * u;
-    return r > 0 ? r : null;
+    return Number.isFinite(r) ? r : null;
+  }
+  function lenPt(s) {
+    const value = svgLength(s);
+    return value !== null && value > 0 ? value : null;
+  }
+  function geometryValue(e, n, axis, d, viewport, style) {
+    const raw = style?.[n] ?? e.getAttribute(n);
+    if (raw === null || raw === undefined || raw === "") return d;
+    const value = svgLength(raw);
+    if (value !== null) return value;
+    if (!String(raw).trim().endsWith("%")) return d;
+    const percent = parseFloat(raw);
+    if (!Number.isFinite(percent)) return d;
+    const base =
+      axis === "x"
+        ? viewport[2]
+        : axis === "y"
+          ? viewport[3]
+          : Math.hypot(viewport[2], viewport[3]) / Math.SQRT2;
+    return (percent * base) / 100;
+  }
+  function opacityValue(value, fallback = 1) {
+    if (value === undefined || value === null || value === "") return fallback;
+    const n = parseFloat(value);
+    return Number.isFinite(n)
+      ? clamp01(String(value).trim().endsWith("%") ? n / 100 : n)
+      : fallback;
   }
 
   /* ============================================================
@@ -671,27 +730,263 @@
     return doc;
   }
 
+  function styleReader(doc) {
+    const rules = [];
+    let css = "";
+    doc.querySelectorAll("style").forEach((s) => {
+      css += s.textContent + "\n";
+    });
+    css = css
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/@import[^;]*;/g, "")
+      .replace(/@[^{;]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+    const rre = /([^{}]+)\{([^}]*)\}/g;
+    let mm;
+    while ((mm = rre.exec(css))) {
+      const decl = parseDecls(mm[2]);
+      mm[1].split(",").forEach((sel) => {
+        sel = sel.trim();
+        if (sel)
+          rules.push({
+            sel,
+            decl,
+            spec: specificity(sel),
+            order: rules.length,
+          });
+      });
+    }
+    rules.sort((a, b) => a.spec - b.spec || a.order - b.order);
+    return (e) => {
+      const s = {};
+      for (const p of PROPS) {
+        const v = e.getAttribute(p);
+        if (v !== null) s[p] = v.trim();
+      }
+      for (const r of rules) {
+        try {
+          if (e.matches(r.sel)) Object.assign(s, r.decl);
+        } catch (_) {}
+      }
+      const st = e.getAttribute("style");
+      if (st) Object.assign(s, parseDecls(st));
+      return s;
+    };
+  }
+
+  function parseViewBox(raw) {
+    if (!raw) return null;
+    const token = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
+    const values = [];
+    let end = 0,
+      match;
+    while ((match = token.exec(raw))) {
+      const gap = raw.slice(end, match.index);
+      if (gap && !/^[\s,]+$/.test(gap)) return null;
+      if (!gap && end && !/^[+-]/.test(match[0])) return null;
+      values.push(Number(match[0]));
+      end = token.lastIndex;
+    }
+    if (raw.slice(end).trim() && !/^[\s,]+$/.test(raw.slice(end))) return null;
+    return values.length === 4 &&
+      values.every(Number.isFinite) &&
+      values[2] > 0 &&
+      values[3] > 0
+      ? values
+      : null;
+  }
+
+  const BACKGROUND_SKIP = new Set([
+    "defs",
+    "clipPath",
+    "mask",
+    "symbol",
+    "linearGradient",
+    "radialGradient",
+    "pattern",
+    "style",
+    "title",
+    "desc",
+    "metadata",
+    "marker",
+    "filter",
+    "script",
+    "foreignObject",
+  ]);
+  const BACKGROUND_DRAWABLE = new Set([
+    "path",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "text",
+    "image",
+    "use",
+    "switch",
+  ]);
+  const BACKGROUND_INHERIT = [
+    "fill",
+    "fill-opacity",
+    "stroke",
+    "stroke-opacity",
+    "stroke-width",
+    "color",
+  ];
+
+  // The first visible, painted rectangle is the only artwork allowed to define
+  // a missing canvas. Never union later/overflowing artwork into the artboard.
+  function findArtboardRect(root, ownStyle, viewport, cover = null) {
+    const isAxisAligned = (m) =>
+      (Math.abs(m[1]) < 1e-8 && Math.abs(m[2]) < 1e-8) ||
+      (Math.abs(m[0]) < 1e-8 && Math.abs(m[3]) < 1e-8);
+    function visit(e, inherited, parent, depth = 0) {
+      if (depth > 30 || BACKGROUND_SKIP.has(e.localName)) return undefined;
+      const own = ownStyle(e);
+      if (
+        own.display === "none" ||
+        own.visibility === "hidden" ||
+        own.visibility === "collapse"
+      )
+        return undefined;
+      const state = { ...inherited };
+      for (const key of BACKGROUND_INHERIT)
+        if (own[key] !== undefined && own[key] !== "inherit")
+          state[key] = own[key];
+      state.opacity = (inherited.opacity ?? 1) * opacityValue(own.opacity);
+      if (state.opacity <= 0) return undefined;
+      const m = mul(parent, parseTransform(e.getAttribute("transform")));
+      if (["g", "a", "svg"].includes(e.localName)) {
+        if (
+          (own["clip-path"] && own["clip-path"] !== "none") ||
+          (own.mask && own.mask !== "none")
+        )
+          return undefined;
+        const container =
+          e.localName === "svg" && e !== root
+            ? mul(m, [
+                1,
+                0,
+                0,
+                1,
+                geometryValue(e, "x", "x", 0, viewport, own),
+                geometryValue(e, "y", "y", 0, viewport, own),
+              ])
+            : m;
+        for (const child of e.children) {
+          const found = visit(child, state, container, depth + 1);
+          if (found !== undefined) return found;
+        }
+        return undefined;
+      }
+      if (!BACKGROUND_DRAWABLE.has(e.localName)) return undefined;
+      if (
+        e.localName !== "rect" ||
+        (own["clip-path"] && own["clip-path"] !== "none") ||
+        (own.mask && own.mask !== "none") ||
+        !isAxisAligned(m)
+      )
+        return null;
+      const x = geometryValue(e, "x", "x", 0, viewport, own),
+        y = geometryValue(e, "y", "y", 0, viewport, own),
+        w = geometryValue(e, "width", "x", 0, viewport, own),
+        h = geometryValue(e, "height", "y", 0, viewport, own);
+      if (w <= 0 || h <= 0) return null;
+      const points = [
+        [x, y],
+        [x + w, y],
+        [x + w, y + h],
+        [x, y + h],
+      ].map(([px, py]) => app(m, px, py));
+      const x0 = Math.min(...points.map((p) => p[0])),
+        y0 = Math.min(...points.map((p) => p[1])),
+        x1 = Math.max(...points.map((p) => p[0])),
+        y1 = Math.max(...points.map((p) => p[1]));
+      if (x1 <= x0 || y1 <= y0) return null;
+      if (
+        cover &&
+        (x0 > cover[0] + 1e-6 ||
+          y0 > cover[1] + 1e-6 ||
+          x1 < cover[0] + cover[2] - 1e-6 ||
+          y1 < cover[1] + cover[3] - 1e-6)
+      )
+        return null;
+      const fill = state.fill === undefined ? "black" : state.fill;
+      const color =
+        fill.toLowerCase() === "currentcolor" ? state.color || "black" : fill;
+      const direct = parseColor(color);
+      const alpha = clamp01(
+        (direct?.a ?? 1) * opacityValue(state["fill-opacity"]) * state.opacity,
+      );
+      const stroke = state.stroke || "none",
+        strokeColor =
+          stroke.toLowerCase() === "currentcolor"
+            ? state.color || "black"
+            : stroke,
+        strokePaint = parseColor(strokeColor),
+        strokeWidth = parseFloat(state["stroke-width"]),
+        strokeAlpha = Number.isFinite(strokeWidth) && strokeWidth <= 0
+          ? 0
+          : clamp01(
+              (strokePaint?.a ?? (/^url\(/i.test(strokeColor) ? 1 : 0)) *
+                opacityValue(state["stroke-opacity"]) *
+                state.opacity,
+            );
+      const candidate = {
+        element: e,
+        bounds: [x0, y0, x1 - x0, y1 - y0],
+        fill,
+        state,
+      };
+      if (fill.toLowerCase() === "none" || (!direct && !/^url\(/i.test(color)))
+        return strokeAlpha > 0 ? candidate : null;
+      if (alpha <= 0) return strokeAlpha > 0 ? candidate : undefined;
+      return candidate;
+    }
+    const rootStyle = ownStyle(root),
+      inherited = {};
+    for (const key of BACKGROUND_INHERIT)
+      if (rootStyle[key] !== undefined && rootStyle[key] !== "inherit")
+        inherited[key] = rootStyle[key];
+    inherited.opacity = opacityValue(rootStyle.opacity);
+    for (const child of root.children) {
+      const found = visit(child, inherited, IDM);
+      if (found !== undefined) return found;
+    }
+    return null;
+  }
+
+  function svgArtboard(root, ownStyle) {
+    const viewBox = parseViewBox(root.getAttribute("viewBox"));
+    if (viewBox) return { vb: viewBox, source: "viewBox" };
+    const style = ownStyle(root),
+      width = lenPt(style.width) || lenPt(root.getAttribute("width")),
+      height = lenPt(style.height) || lenPt(root.getAttribute("height"));
+    if (width && height)
+      return { vb: [0, 0, width, height], source: "dimensions" };
+    const rect = findArtboardRect(
+      root,
+      ownStyle,
+      [0, 0, width || 300, height || 150],
+    );
+    if (rect) {
+      const [x, y, w, h] = rect.bounds;
+      return {
+        vb: [width ? 0 : x, height ? 0 : y, width || w, height || h],
+        source: width || height ? "dimensions/background" : "background",
+      };
+    }
+    if (width)
+      return { vb: [0, 0, width, width / 2], source: "dimensions/default" };
+    if (height)
+      return { vb: [0, 0, height * 2, height], source: "dimensions/default" };
+    return { vb: [0, 0, 300, 150], source: "default" };
+  }
+
   function inspectSvg(text) {
     const doc = parseSvgText(text),
-      root = doc.documentElement;
-    const raw = root.getAttribute("viewBox");
-    let vb = null;
-    if (raw) {
-      const a = raw
-        .trim()
-        .split(/[\s,]+/)
-        .map(Number);
-      if (a.length === 4 && a.every(Number.isFinite) && a[2] > 0 && a[3] > 0)
-        vb = a;
-    }
-    let w = lenPt(root.getAttribute("width")),
-      h = lenPt(root.getAttribute("height"));
-    if (!vb) vb = [0, 0, w || 300, h || 150];
-    if (!w && !h) {
-      w = vb[2];
-      h = vb[3];
-    } else if (w && !h) h = (w * vb[3]) / vb[2];
-    else if (!w && h) w = (h * vb[2]) / vb[3];
+      root = doc.documentElement,
+      { vb, source } = svgArtboard(root, styleReader(doc));
     const shapes = [
       ...root.querySelectorAll(
         "path, rect, circle, ellipse, line, polyline, polygon",
@@ -700,9 +995,11 @@
       (e) => !e.closest("defs, clipPath, mask, symbol, marker, pattern"),
     ).length;
     return {
-      width: w,
-      height: h,
+      width: vb[2],
+      height: vb[3],
       vb,
+      artboard: vb.slice(),
+      artboardSource: source,
       shapes,
       gradients: root.querySelectorAll("linearGradient, radialGradient").length,
       clips: root.querySelectorAll("clipPath").length,
@@ -933,80 +1230,31 @@
       epsBackground = null,
       rectBackground = null;
 
-    /* --- artboard --- */
-    let vb = null;
-    const vbs = root.getAttribute("viewBox");
-    if (vbs) {
-      const a = vbs
-        .trim()
-        .split(/[\s,]+/)
-        .map(Number);
-      if (a.length === 4 && a.every(isFinite) && a[2] > 0 && a[3] > 0) vb = a;
-    }
-    let W = lenPt(root.getAttribute("width")),
-      H = lenPt(root.getAttribute("height"));
-    if (!vb) vb = [0, 0, W || 300, H || 150];
-    if (!W && !H) {
-      W = vb[2];
-      H = vb[3];
-    } else if (W && !H) H = (W * vb[3]) / vb[2];
-    else if (!W && H) W = (H * vb[2]) / vb[3];
-    if (opts.targetLong > 0) {
-      const k = opts.targetLong / Math.max(W, H);
-      W *= k;
-      H *= k;
-    }
-    const s0 = Math.min(W / vb[2], H / vb[3]);
-    const tx = (W - vb[2] * s0) / 2,
-      ty = (H - vb[3] * s0) / 2;
-    const BASE = [s0, 0, 0, -s0, tx - vb[0] * s0, H - ty + vb[1] * s0]; // SVG (y down) -> PostScript (y up)
+    /* --- artboard: the SVG viewport, not the union of painted paths --- */
+    const ownStyle = styleReader(doc),
+      { vb, source: artboardSource } = svgArtboard(root, ownStyle);
+    const target = Number(opts.targetLong),
+      scale =
+        Number.isFinite(target) && target > 0
+          ? target / Math.max(vb[2], vb[3])
+          : 1;
+    const artboard = [vb[0], vb[1], vb[2] * scale, vb[3] * scale],
+      [X, Y, W, H] = artboard;
+    // Keep the SVG origin in the EPS bounds, but flip y within that artboard.
+    const BASE = [
+      scale,
+      0,
+      0,
+      -scale,
+      X - vb[0] * scale,
+      Y + H + vb[1] * scale,
+    ];
 
-    /* --- id map + stylesheet --- */
+    /* --- id map --- */
     const ids = {};
     doc.querySelectorAll("[id]").forEach((e) => {
       ids[e.getAttribute("id")] = e;
     });
-    const rules = [];
-    let css = "";
-    doc.querySelectorAll("style").forEach((s) => {
-      css += s.textContent + "\n";
-    });
-    css = css
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/@import[^;]*;/g, "")
-      .replace(/@[^{;]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
-    const rre = /([^{}]+)\{([^}]*)\}/g;
-    let mm;
-    while ((mm = rre.exec(css))) {
-      const decl = parseDecls(mm[2]);
-      mm[1].split(",").forEach((sel) => {
-        sel = sel.trim();
-        if (sel)
-          rules.push({
-            sel,
-            decl,
-            spec: specificity(sel),
-            order: rules.length,
-          });
-      });
-    }
-    rules.sort((a, b) => a.spec - b.spec || a.order - b.order);
-
-    function ownStyle(e) {
-      const s = {};
-      for (const p of PROPS) {
-        const v = e.getAttribute(p);
-        if (v !== null) s[p] = v.trim();
-      }
-      for (const r of rules) {
-        try {
-          if (e.matches(r.sel)) Object.assign(s, r.decl);
-        } catch (_) {}
-      }
-      const st = e.getAttribute("style");
-      if (st) Object.assign(s, parseDecls(st));
-      return s;
-    }
     const hrefOf = (e) =>
       e.getAttribute("href") ||
       e.getAttributeNS(XLINK, "href") ||
@@ -1016,28 +1264,8 @@
       const m = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/.exec(v || "");
       return m ? m[1] : null;
     };
-    const opacityValue = (value, fallback = 1) => {
-      if (value === undefined || value === null || value === "")
-        return fallback;
-      const n = parseFloat(value);
-      return Number.isFinite(n)
-        ? clamp01(String(value).trim().endsWith("%") ? n / 100 : n)
-        : fallback;
-    };
-    const geomAttr = (e, n, axis, d = 0, viewport = vb) => {
-      const raw = e.getAttribute(n);
-      if (raw === null) return d;
-      const value = parseFloat(raw);
-      if (!Number.isFinite(value)) return d;
-      if (!raw.trim().endsWith("%")) return value;
-      const base =
-        axis === "x"
-          ? viewport[2]
-          : axis === "y"
-            ? viewport[3]
-            : Math.hypot(viewport[2], viewport[3]) / Math.SQRT2;
-      return (value * base) / 100;
-    };
+    const geomAttr = (e, n, axis, d = 0, viewport = vb) =>
+      geometryValue(e, n, axis, d, viewport, ownStyle(e));
 
     /* --- gradients --- */
     function readGradient(g) {
@@ -1440,105 +1668,23 @@
     }
 
     function findRectBackground() {
-      const skipped = new Set([
-        "defs",
-        "clipPath",
-        "mask",
-        "symbol",
-        "linearGradient",
-        "radialGradient",
-        "pattern",
-        "style",
-        "title",
-        "desc",
-        "metadata",
-        "marker",
-        "filter",
-        "script",
-        "foreignObject",
-      ]);
-      const drawable = new Set([
-        "path",
-        "rect",
-        "circle",
-        "ellipse",
-        "line",
-        "polyline",
-        "polygon",
-        "text",
-        "image",
-        "use",
-        "switch",
-      ]);
-      const identity = (m) => m.every((v, i) => Math.abs(v - IDM[i]) < 1e-8);
-      function visit(e, inherited, depth = 0) {
-        if (depth > 30 || skipped.has(e.localName)) return undefined;
-        const own = ownStyle(e);
-        if (
-          own.display === "none" ||
-          own.visibility === "hidden" ||
-          own.visibility === "collapse"
-        )
-          return undefined;
-        const state = { ...inherited };
-        for (const key of ["fill", "fill-opacity", "color"])
-          if (own[key] !== undefined && own[key] !== "inherit")
-            state[key] = own[key];
-        state.opacity = (inherited.opacity ?? 1) * opacityValue(own.opacity);
-        if (state.opacity <= 0) return undefined;
-        if (["g", "a", "svg"].includes(e.localName)) {
-          if (!identity(parseTransform(e.getAttribute("transform"))))
-            return null;
-          for (const child of e.children) {
-            const found = visit(child, state, depth + 1);
-            if (found !== undefined) return found;
+      const rect = findArtboardRect(root, ownStyle, vb, vb);
+      if (!rect) return null;
+      const paint = resolvePaint(rect.fill, rect.state);
+      if (!paint?.c) return null;
+      const alpha = clamp01(
+        (paint.c.a ?? 1) *
+          opacityValue(rect.state["fill-opacity"]) *
+          rect.state.opacity,
+      );
+      return alpha > 0
+        ? {
+            ...blend(paint.c, alpha),
+            a: 1,
+            source: "rect",
+            element: rect.element,
           }
-          return undefined;
-        }
-        if (!drawable.has(e.localName)) return undefined;
-        if (
-          e.localName !== "rect" ||
-          !identity(parseTransform(e.getAttribute("transform"))) ||
-          (own["clip-path"] && own["clip-path"] !== "none") ||
-          (own.mask && own.mask !== "none")
-        )
-          return null;
-        const x = geomAttr(e, "x", "x"),
-          y = geomAttr(e, "y", "y"),
-          w = geomAttr(e, "width", "x"),
-          h = geomAttr(e, "height", "y");
-        if (
-          w <= 0 ||
-          h <= 0 ||
-          x > vb[0] + 1e-6 ||
-          y > vb[1] + 1e-6 ||
-          x + w < vb[0] + vb[2] - 1e-6 ||
-          y + h < vb[1] + vb[3] - 1e-6
-        )
-          return null;
-        const paint = resolvePaint(
-          state.fill === undefined ? "black" : state.fill,
-          state,
-        );
-        if (!paint?.c) return null;
-        const alpha = clamp01(
-          (paint.c.a ?? 1) *
-            opacityValue(state["fill-opacity"]) *
-            state.opacity,
-        );
-        if (alpha <= 0) return undefined;
-        return { ...blend(paint.c, alpha), a: 1, source: "rect", element: e };
-      }
-      const rootStyle = ownStyle(root),
-        inherited = {};
-      for (const key of ["fill", "fill-opacity", "color"])
-        if (rootStyle[key] !== undefined) inherited[key] = rootStyle[key];
-      inherited.opacity = opacityValue(rootStyle.opacity);
-      for (const child of root.children) {
-        const found = visit(child, inherited);
-        if (found !== undefined) return found;
-      }
-      return null;
+        : null;
     }
 
     function resolveEpsBackground() {
@@ -2141,10 +2287,16 @@
     }
 
     const generatedBackground = resolveEpsBackground();
+    const x = artboardNumber(X),
+      y = artboardNumber(Y),
+      w = artboardNumber(W),
+      h = artboardNumber(H),
+      right = artboardNumber(X + W),
+      top = artboardNumber(Y + H);
     if (generatedBackground) {
       emit(setColor(generatedBackground));
       emit(
-        `newpath 0 0 moveto ${f3(W)} 0 lineto ${f3(W)} ${f3(H)} lineto 0 ${f3(H)} lineto closepath fill`,
+        `newpath ${x} ${y} moveto ${right} ${y} lineto ${right} ${top} lineto ${x} ${top} lineto closepath fill`,
       );
       stats.shapes++;
     }
@@ -2162,8 +2314,13 @@
     const pad = (n) => String(n).padStart(2, "0");
     const h12 = now.getHours() % 12 || 12;
     const date = `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()} ${h12}:${pad(now.getMinutes())} ${now.getHours() >= 12 ? "PM" : "AM"}`;
-    const bbW = Math.ceil(W),
-      bbH = Math.ceil(H);
+    const integerBox = [
+      Math.floor(Number(x)),
+      Math.floor(Number(y)),
+      Math.ceil(Number(right)),
+      Math.ceil(Number(top)),
+    ].join(" ");
+    const highResBox = [x, y, right, top].join(" ");
     const head = [
       "%!PS-Adobe-3.0 EPSF-3.0",
       ...(opts.aiHeader
@@ -2175,8 +2332,8 @@
         : ["%%Creator: SVG to EPS Converter"]),
       "%%Title: (" + esc(name.replace(/\.svg$/i, "") + ".eps") + ")",
       "%%CreationDate: " + date,
-      `%%BoundingBox: 0 0 ${bbW} ${bbH}`,
-      `%%HiResBoundingBox: 0 0 ${f3(W)} ${f3(H)}`,
+      `%%BoundingBox: ${integerBox}`,
+      `%%HiResBoundingBox: ${highResBox}`,
       ...(opts.aiHeader
         ? ["%%DocumentProcessColors: Cyan Magenta Yellow Black"]
         : []),
@@ -2188,11 +2345,11 @@
       "%%BeginSetup",
       "%%EndSetup",
       "%%Page: 1 1",
-      `%%PageBoundingBox: 0 0 ${bbW} ${bbH}`,
+      `%%PageBoundingBox: ${integerBox}`,
       "%%BeginPageSetup",
       "%%EndPageSetup",
       "gsave",
-      `newpath 0 0 moveto ${f3(W)} 0 lineto ${f3(W)} ${f3(H)} lineto 0 ${f3(H)} lineto closepath clip newpath`,
+      `${x} ${y} moveto ${w} 0 rlineto 0 ${h} rlineto ${artboardNumber(-W)} 0 rlineto closepath clip newpath`,
       "1 setflat",
     ];
     const tail = [
@@ -2208,6 +2365,8 @@
       W,
       H,
       vb,
+      artboard,
+      artboardSource,
       background: epsBackground
         ? {
             r: epsBackground.r,
