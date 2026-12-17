@@ -35,6 +35,8 @@
     hdr: "generic",
     target: 0,
     epsmin: 0.5,
+    epsbackground: "auto",
+    epscolor: "#000000",
     minpx: 2000,
     minsize: 0,
     unit: "MB",
@@ -188,6 +190,8 @@
       hdr: $("#hdr").value,
       target: Math.max(0, number("target", 0)),
       epsmin: Math.min(80, Math.max(0, number("epsmin", 0.5))),
+      epsbackground: $("#epsbackground").value || "auto",
+      epscolor: $("#epscolor").value || "#000000",
       minpx: Math.min(10000, Math.max(100, Math.round(number("minpx", 2000)))),
       minsize: Math.max(0, number("minsize", 0)),
       unit: $("#unit").value,
@@ -207,6 +211,8 @@
       minBytes: s.minsize * (s.unit === "MB" ? 1048576 : 1024),
       epsMinBytes: s.epsmin * 1048576,
       epsPad: s.epspad,
+      epsBackground: s.epsbackground,
+      epsColor: s.epscolor,
       enlarge: s.enlarge,
       grain: s.grain,
       formats: [...s.formats],
@@ -242,6 +248,18 @@
       $("#" + id).value = s[id];
     });
     $("#unit").value = s.unit === "KB" ? "KB" : "MB";
+    $("#epsbackground").value = [
+      "auto",
+      "transparent",
+      "white",
+      "black",
+      "custom",
+    ].includes(s.epsbackground)
+      ? s.epsbackground
+      : "auto";
+    $("#epscolor").value = /^#[0-9a-f]{6}$/i.test(s.epscolor || "")
+      ? s.epscolor
+      : "#000000";
     ["transparent", "epspad", "enlarge", "grain"].forEach((id) => {
       $("#" + id).checked = !!s[id];
     });
@@ -261,6 +279,10 @@
       $("#mode").value === "cmyk"
         ? "CMYK is a simple conversion; stock marketplaces usually require RGB."
         : "0 pt keeps the original SVG size.";
+    const custom = $("#epsbackground").value === "custom";
+    $("#epsColorField").hidden = !custom;
+    $("#epsBackgroundRow").classList.toggle("custom", custom);
+    $("#epsColorValue").textContent = $("#epscolor").value.toUpperCase();
   }
   function settingsChanged(custom = true) {
     if (custom) $("#preset").value = "custom";
@@ -745,7 +767,27 @@
             80 * 1048576,
             Math.ceil(opts.epsMinBytes * 1.05),
           );
-          const ep = C.addEpsPreview(text, pv.canvas, info, target);
+          let previewCanvas = pv.canvas;
+          if (
+            opts.epsBackground &&
+            opts.epsBackground !== "auto" &&
+            text.length < target
+          )
+            previewCanvas = await C.renderCanvas(
+              record.source,
+              info.vb,
+              pv.pw,
+              pv.ph,
+              null,
+              true,
+            );
+          const ep = C.addEpsPreview(
+            text,
+            previewCanvas,
+            info,
+            target,
+            info.background,
+          );
           text = ep.eps;
           if (ep.added)
             record.notes.push(
@@ -1509,6 +1551,8 @@
     "hdr",
     "target",
     "epsmin",
+    "epsbackground",
+    "epscolor",
     "minpx",
     "minsize",
     "unit",
@@ -1518,7 +1562,10 @@
     "grain",
   ].forEach((id) => {
     $("#" + id).addEventListener(
-      id === "hdr" || id === "unit" || $("#" + id).type === "checkbox"
+      id === "hdr" ||
+        id === "unit" ||
+        id === "epsbackground" ||
+        $("#" + id).type === "checkbox"
         ? "change"
         : "input",
       () => settingsChanged(),

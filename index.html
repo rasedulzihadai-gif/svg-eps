@@ -725,31 +725,33 @@
                   </div>
                   <div
                     class="background-controls"
-                    aria-label="Preview background"
+                    aria-label="Preview background (not exported)"
                   >
-                    <span>Background</span
+                    <span
+                      title="Preview only. Choose EPS background in Export settings to include it."
+                      >Background</span
                     ><button
                       class="background-choice checker active"
                       data-background="checker"
                       type="button"
-                      title="Checkerboard background"
-                      aria-label="Checkerboard background"
+                      title="Checkerboard preview background (not exported)"
+                      aria-label="Checkerboard preview background (not exported)"
                       aria-pressed="true"
                     ></button
                     ><button
                       class="background-choice white"
                       data-background="white"
                       type="button"
-                      title="White background"
-                      aria-label="White background"
+                      title="White preview background (not exported)"
+                      aria-label="White preview background (not exported)"
                       aria-pressed="false"
                     ></button
                     ><button
                       class="background-choice dark"
                       data-background="dark"
                       type="button"
-                      title="Dark background"
-                      aria-label="Dark background"
+                      title="Dark preview background (not exported)"
+                      aria-label="Dark preview background (not exported)"
                       aria-pressed="false"
                     ></button>
                   </div>
@@ -955,6 +957,41 @@
                 <p class="field-note" id="epsHint">
                   0 pt keeps the original SVG size.
                 </p>
+                <div class="field-row eps-background-row" id="epsBackgroundRow">
+                  <div class="field">
+                    <label for="epsbackground">EPS background</label>
+                    <div class="select-shell plain">
+                      <select
+                        id="epsbackground"
+                        aria-describedby="epsBackgroundHint"
+                      >
+                        <option value="auto">Match SVG / transparent</option>
+                        <option value="transparent">No added background</option>
+                        <option value="white">White</option>
+                        <option value="black">Black</option>
+                        <option value="custom">Custom color</option></select
+                      ><svg class="icon select-chevron">
+                        <use href="#i-down" />
+                      </svg>
+                    </div>
+                  </div>
+                  <div class="field eps-color-field" id="epsColorField" hidden>
+                    <label for="epscolor">Color</label>
+                    <div class="input-shell color-input">
+                      <input
+                        id="epscolor"
+                        type="color"
+                        value="#000000"
+                        aria-label="Custom EPS background color"
+                      />
+                      <span id="epsColorValue">#000000</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="field-note" id="epsBackgroundHint">
+                  Match SVG keeps a solid SVG background. Choose Black for dark
+                  artwork; preview canvas colors are not exported.
+                </p>
               </div>
               <div class="setting-section image-settings">
                 <div class="setting-section-title">
@@ -1013,8 +1050,9 @@
                 <div>
                   <label class="check"
                     ><input type="checkbox" id="epspad" checked /><span
-                      >Embed an EPS preview bitmap if needed to reach the
-                      minimum size.</span
+                      >Embed a grayscale EPS preview if needed to reach the
+                      minimum size. Disable if Illustrator shows only the
+                      thumbnail.</span
                     ></label
                   ><label class="check"
                     ><input type="checkbox" id="enlarge" checked /><span
@@ -1146,9 +1184,10 @@
       <p class="dialog-note">
         <svg class="icon"><use href="#i-info" /></svg>Vector clipping paths and
         simple black/white masks are supported. Soft or gradient masks, filters,
-        text, and raster images are not exported to EPS. Convert text to
-        outlines in your design editor first. CMYK is a simple conversion, not a
-        color-managed workflow.
+        text, and raster images are not exported to EPS. Choose an EPS
+        background in Export settings if your artwork is transparent; the canvas
+        preview color is not exported. Convert text to outlines in your design
+        editor first. CMYK is a simple conversion, not a color-managed workflow.
       </p>
     </dialog>
 

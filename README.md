@@ -18,13 +18,13 @@ Open `http://localhost:3000`. The static `index.html` and `svg-to-eps10.html` en
 - Non-destructive clipping masks: rectangle, ellipse, or rounded shapes with editable bounds and invert; masks are stored in SVG and preserved in EPS/PNG/JPG exports.
 - EPS, JPG, PNG, and SVG export; transparent PNG and individual or batch ZIP downloads.
 - Stock marketplace, print-ready, and web/UI presets; save custom presets locally.
-- RGB and simple CMYK conversion, EPS compatibility options, sizing, and minimum file-size controls.
+- RGB and simple CMYK conversion, EPS compatibility options, sizing, minimum file-size controls, and an explicit EPS background (match SVG, transparent, white, black, or custom).
 - Searchable/filterable queue, file selection, error handling, and retry.
 - Local conversion history with reopen, dark/light themes, and keyboard shortcuts.
 
 Open **Mask** in the artwork editor to preview a rectangle, ellipse, or rounded clipping shape. Edit its position and size in SVG viewBox units, invert it, then choose **Apply mask** to save it or **Remove mask** to restore the artwork. **Reset** returns to the default shape and position; closing the panel or pressing Escape discards unapplied changes.
 
-EPS export supports vector paths and basic shapes, gradients, clipping paths (including object-bounding-box clips), simple black/white SVG masks, and common SVG styles. Soft or gradient masks, filters, text, and raster images are not exported to EPS; convert text to outlines in your editor first. CMYK is a simple conversion, not a color-managed workflow. JPG previews are flattened onto white; PNG can preserve transparency. The app does not provide accounts, cloud sync, or AI generation.
+EPS export supports vector paths and basic shapes, gradients, clipping paths (including object-bounding-box clips), simple black/white SVG masks, and common SVG styles. Solid SVG backgrounds (including full-artboard rectangles) are preserved; choose **Black** or a custom color under **EPS background** when the SVG itself is transparent. The canvas preview background buttons are preview-only and do not change exports. EPS has no opacity, so semi-transparent artwork is flattened onto the detected or selected EPS background (white when none is present). If Illustrator displays only a grayscale thumbnail, disable EPS preview embedding in Advanced options or set the minimum EPS size to zero. Soft or gradient masks, filters, text, and raster images are not exported to EPS; convert text to outlines in your editor first. CMYK is a simple conversion, not a color-managed workflow. JPG previews are flattened onto white; PNG can preserve transparency. The app does not provide accounts, cloud sync, or AI generation.
 
 ## Tests
 

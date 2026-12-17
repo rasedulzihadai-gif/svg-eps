@@ -117,10 +117,10 @@
     const p = m[1].split(",").map((s) => parseFloat(s));
     return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
   }
-  const blend = (c, a) => ({
-    r: c.r * a + 255 * (1 - a),
-    g: c.g * a + 255 * (1 - a),
-    b: c.b * a + 255 * (1 - a),
+  const blend = (c, a, base = { r: 255, g: 255, b: 255 }) => ({
+    r: c.r * a + base.r * (1 - a),
+    g: c.g * a + base.g * (1 - a),
+    b: c.b * a + base.b * (1 - a),
   });
   function toCMYK(r, g, b) {
     r /= 255;
@@ -577,6 +577,8 @@
     "mask",
     "mask-type",
     "filter",
+    "background",
+    "background-color",
   ];
   const PROPS = INHERIT.concat(NONINH);
 
@@ -927,6 +929,9 @@
     const root = doc.documentElement;
     const warn = new Set();
     const stats = { shapes: 0, gradients: 0, clips: 0, masks: 0 };
+    let flattenBase = { r: 255, g: 255, b: 255 },
+      epsBackground = null,
+      rectBackground = null;
 
     /* --- artboard --- */
     let vb = null;
@@ -1011,11 +1016,27 @@
       const m = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/.exec(v || "");
       return m ? m[1] : null;
     };
-    const numAttr = (e, n, d = 0) => {
-      const v = e.getAttribute(n);
-      if (v === null) return d;
-      const x = parseFloat(v);
-      return isNaN(x) ? d : x;
+    const opacityValue = (value, fallback = 1) => {
+      if (value === undefined || value === null || value === "")
+        return fallback;
+      const n = parseFloat(value);
+      return Number.isFinite(n)
+        ? clamp01(String(value).trim().endsWith("%") ? n / 100 : n)
+        : fallback;
+    };
+    const geomAttr = (e, n, axis, d = 0, viewport = vb) => {
+      const raw = e.getAttribute(n);
+      if (raw === null) return d;
+      const value = parseFloat(raw);
+      if (!Number.isFinite(value)) return d;
+      if (!raw.trim().endsWith("%")) return value;
+      const base =
+        axis === "x"
+          ? viewport[2]
+          : axis === "y"
+            ? viewport[3]
+            : Math.hypot(viewport[2], viewport[3]) / Math.SQRT2;
+      return (value * base) / 100;
     };
 
     /* --- gradients --- */
@@ -1055,14 +1076,13 @@
           b: 0,
           a: 1,
         };
-        let so = parseFloat(st["stop-opacity"]);
-        if (isNaN(so)) so = 1;
+        const so = opacityValue(st["stop-opacity"]);
         return {
           o,
           r: c.r,
           g: c.g,
           b: c.b,
-          a: clamp01(so) * (c.a === undefined ? 1 : c.a),
+          a: so * (c.a === undefined ? 1 : c.a),
         };
       });
       const units = attr("gradientUnits") || "objectBoundingBox";
@@ -1122,6 +1142,13 @@
     /* --- output helpers --- */
     const out = [];
     const emit = (l) => out.push(l);
+    const flatten = (c, a, base = flattenBase) => blend(c, a, base);
+    const transparencyWarning = (base = flattenBase) =>
+      warn.add(
+        base.r === 255 && base.g === 255 && base.b === 255
+          ? "Transparency was flattened (blended onto white) — plain EPS has no opacity."
+          : "Transparency was flattened (blended onto the EPS background) — plain EPS has no opacity.",
+      );
     const setColor = (c) => {
       if (opts.cmyk) {
         const q = toCMYK(c.r, c.g, c.b);
@@ -1166,6 +1193,56 @@
       const c = parseColor(v);
       return c ? { c } : null;
     }
+    function solidBackground(value, style = {}) {
+      if (
+        !value ||
+        value === "none" ||
+        value === "initial" ||
+        value === "unset"
+      )
+        return null;
+      let raw = String(value).trim();
+      if (raw.toLowerCase() === "currentcolor") raw = style.color || "black";
+      const direct = parseColor(raw);
+      if (direct) return direct;
+      let stripped = "",
+        image = false;
+      for (let i = 0; i < raw.length; ) {
+        const m =
+          /^(?:url|(?:repeating-)?(?:linear|radial|conic)-gradient)\s*\(/i.exec(
+            raw.slice(i),
+          );
+        if (m) {
+          image = true;
+          let depth = 1,
+            j = i + m[0].length;
+          for (; j < raw.length && depth; j++) {
+            if (raw[j] === "(") depth++;
+            else if (raw[j] === ")") depth--;
+          }
+          i = j;
+          stripped += " ";
+        } else {
+          stripped += raw[i++];
+        }
+      }
+      if (image)
+        warn.add(
+          "SVG CSS background images/gradients are not exported to EPS; only a solid background color is preserved.",
+        );
+      const tokens =
+        stripped.match(/(?:rgba?|hsla?)\([^)]*\)|#[\da-f]{3,8}\b|[a-z]+/gi) ||
+        [];
+      for (let i = tokens.length - 1; i >= 0; i--) {
+        const token =
+          tokens[i].toLowerCase() === "currentcolor"
+            ? style.color || "black"
+            : tokens[i];
+        const c = parseColor(token);
+        if (c) return c;
+      }
+      return null;
+    }
 
     function emitGradient(gr, segsU, m, eo, alpha) {
       const bb = bboxOf(segsU),
@@ -1173,7 +1250,7 @@
         bh = bb.y1 - bb.y0;
       const col = (t) => {
         const c = colorAt(gr.stops, t);
-        return blend(c, clamp01(c.a * alpha));
+        return flatten(c, clamp01(c.a * alpha));
       };
       const dev = xformSegs(segsU, m);
       let G;
@@ -1280,18 +1357,22 @@
       }
     }
 
-    function shapeSegs(e, tag) {
+    function shapeSegs(e, tag, viewport = vb) {
       switch (tag) {
         case "path":
           return parsePathData(e.getAttribute("d") || "");
         case "rect": {
-          const x = numAttr(e, "x"),
-            y = numAttr(e, "y"),
-            w = numAttr(e, "width"),
-            h = numAttr(e, "height");
+          const x = geomAttr(e, "x", "x", 0, viewport),
+            y = geomAttr(e, "y", "y", 0, viewport),
+            w = geomAttr(e, "width", "x", 0, viewport),
+            h = geomAttr(e, "height", "y", 0, viewport);
           if (w <= 0 || h <= 0) return null;
-          let rx = e.hasAttribute("rx") ? numAttr(e, "rx") : null,
-            ry = e.hasAttribute("ry") ? numAttr(e, "ry") : null;
+          let rx = e.hasAttribute("rx")
+              ? geomAttr(e, "rx", "x", 0, viewport)
+              : null,
+            ry = e.hasAttribute("ry")
+              ? geomAttr(e, "ry", "y", 0, viewport)
+              : null;
           if (rx === null && ry === null) rx = ry = 0;
           else if (rx === null) rx = ry;
           else if (ry === null) ry = rx;
@@ -1305,22 +1386,40 @@
           );
         }
         case "circle": {
-          const r = numAttr(e, "r");
+          const r = geomAttr(e, "r", "r", 0, viewport);
           return r > 0
-            ? ellipseSegs(numAttr(e, "cx"), numAttr(e, "cy"), r, r)
+            ? ellipseSegs(
+                geomAttr(e, "cx", "x", 0, viewport),
+                geomAttr(e, "cy", "y", 0, viewport),
+                r,
+                r,
+              )
             : null;
         }
         case "ellipse": {
-          const rx = numAttr(e, "rx"),
-            ry = numAttr(e, "ry");
+          const rx = geomAttr(e, "rx", "x", 0, viewport),
+            ry = geomAttr(e, "ry", "y", 0, viewport);
           return rx > 0 && ry > 0
-            ? ellipseSegs(numAttr(e, "cx"), numAttr(e, "cy"), rx, ry)
+            ? ellipseSegs(
+                geomAttr(e, "cx", "x", 0, viewport),
+                geomAttr(e, "cy", "y", 0, viewport),
+                rx,
+                ry,
+              )
             : null;
         }
         case "line":
           return [
-            ["M", numAttr(e, "x1"), numAttr(e, "y1")],
-            ["L", numAttr(e, "x2"), numAttr(e, "y2")],
+            [
+              "M",
+              geomAttr(e, "x1", "x", 0, viewport),
+              geomAttr(e, "y1", "y", 0, viewport),
+            ],
+            [
+              "L",
+              geomAttr(e, "x2", "x", 0, viewport),
+              geomAttr(e, "y2", "y", 0, viewport),
+            ],
           ];
         case "polyline":
         case "polygon": {
@@ -1338,6 +1437,162 @@
         }
       }
       return null;
+    }
+
+    function findRectBackground() {
+      const skipped = new Set([
+        "defs",
+        "clipPath",
+        "mask",
+        "symbol",
+        "linearGradient",
+        "radialGradient",
+        "pattern",
+        "style",
+        "title",
+        "desc",
+        "metadata",
+        "marker",
+        "filter",
+        "script",
+        "foreignObject",
+      ]);
+      const drawable = new Set([
+        "path",
+        "rect",
+        "circle",
+        "ellipse",
+        "line",
+        "polyline",
+        "polygon",
+        "text",
+        "image",
+        "use",
+        "switch",
+      ]);
+      const identity = (m) => m.every((v, i) => Math.abs(v - IDM[i]) < 1e-8);
+      function visit(e, inherited, depth = 0) {
+        if (depth > 30 || skipped.has(e.localName)) return undefined;
+        const own = ownStyle(e);
+        if (
+          own.display === "none" ||
+          own.visibility === "hidden" ||
+          own.visibility === "collapse"
+        )
+          return undefined;
+        const state = { ...inherited };
+        for (const key of ["fill", "fill-opacity", "color"])
+          if (own[key] !== undefined && own[key] !== "inherit")
+            state[key] = own[key];
+        state.opacity = (inherited.opacity ?? 1) * opacityValue(own.opacity);
+        if (state.opacity <= 0) return undefined;
+        if (["g", "a", "svg"].includes(e.localName)) {
+          if (!identity(parseTransform(e.getAttribute("transform"))))
+            return null;
+          for (const child of e.children) {
+            const found = visit(child, state, depth + 1);
+            if (found !== undefined) return found;
+          }
+          return undefined;
+        }
+        if (!drawable.has(e.localName)) return undefined;
+        if (
+          e.localName !== "rect" ||
+          !identity(parseTransform(e.getAttribute("transform"))) ||
+          (own["clip-path"] && own["clip-path"] !== "none") ||
+          (own.mask && own.mask !== "none")
+        )
+          return null;
+        const x = geomAttr(e, "x", "x"),
+          y = geomAttr(e, "y", "y"),
+          w = geomAttr(e, "width", "x"),
+          h = geomAttr(e, "height", "y");
+        if (
+          w <= 0 ||
+          h <= 0 ||
+          x > vb[0] + 1e-6 ||
+          y > vb[1] + 1e-6 ||
+          x + w < vb[0] + vb[2] - 1e-6 ||
+          y + h < vb[1] + vb[3] - 1e-6
+        )
+          return null;
+        const paint = resolvePaint(
+          state.fill === undefined ? "black" : state.fill,
+          state,
+        );
+        if (!paint?.c) return null;
+        const alpha = clamp01(
+          (paint.c.a ?? 1) *
+            opacityValue(state["fill-opacity"]) *
+            state.opacity,
+        );
+        if (alpha <= 0) return undefined;
+        return { ...blend(paint.c, alpha), a: 1, source: "rect", element: e };
+      }
+      const rootStyle = ownStyle(root),
+        inherited = {};
+      for (const key of ["fill", "fill-opacity", "color"])
+        if (rootStyle[key] !== undefined) inherited[key] = rootStyle[key];
+      inherited.opacity = opacityValue(rootStyle.opacity);
+      for (const child of root.children) {
+        const found = visit(child, inherited);
+        if (found !== undefined) return found;
+      }
+      return null;
+    }
+
+    function resolveEpsBackground() {
+      const style = ownStyle(root);
+      const css = solidBackground(
+        style["background-color"] || style.background,
+        style,
+      );
+      rectBackground = findRectBackground();
+      const rawMode = String(opts.epsBackground ?? opts.background ?? "auto")
+        .toLowerCase()
+        .trim();
+      const mode = rawMode === "none" ? "transparent" : rawMode;
+      let chosen = null,
+        emitColor = null;
+      if (mode === "transparent") chosen = null;
+      else if (mode === "auto" || mode === "svg" || mode === "match") {
+        const cssColor =
+          css && (css.a ?? 1) > 0 ? { ...css, source: "svg" } : null;
+        chosen = rectBackground || cssColor;
+        emitColor = cssColor;
+      } else {
+        const value =
+          mode === "custom"
+            ? (opts.epsColor ?? opts.backgroundColor)
+            : mode === "black"
+              ? "#000000"
+              : mode === "white"
+                ? "#ffffff"
+                : mode;
+        const c = parseColor(value);
+        if (c && (c.a ?? 1) > 0) {
+          chosen = { ...c, source: "setting" };
+          emitColor = chosen;
+        } else if (mode !== "custom" || value)
+          warn.add(
+            "The selected EPS background color was invalid and was ignored.",
+          );
+      }
+      const effective = (c) =>
+        c && (c.a ?? 1) < 1 ? { ...blend(c, c.a), a: 1, source: c.source } : c;
+      if (
+        (chosen && (chosen.a ?? 1) < 1) ||
+        (emitColor && (emitColor.a ?? 1) < 1)
+      )
+        warn.add(
+          "The EPS background transparency was flattened onto white — plain EPS has no opacity.",
+        );
+      chosen = effective(chosen);
+      emitColor = effective(emitColor);
+      if (rectBackground) flattenBase = rectBackground;
+      else if (chosen) flattenBase = chosen;
+      epsBackground = chosen;
+      return emitColor;
     }
 
     function unionBounds(a, b) {
@@ -1398,16 +1653,16 @@
         return transformBounds(
           b,
           mul(
-            [1, 0, 0, 1, numAttr(e, "x"), numAttr(e, "y")],
+            [1, 0, 0, 1, geomAttr(e, "x", "x"), geomAttr(e, "y", "y")],
             parseTransform(target.getAttribute("transform")),
           ),
         );
       }
       if (tag === "image") {
-        const x = numAttr(e, "x"),
-          y = numAttr(e, "y"),
-          w = numAttr(e, "width"),
-          h = numAttr(e, "height");
+        const x = geomAttr(e, "x", "x"),
+          y = geomAttr(e, "y", "y"),
+          w = geomAttr(e, "width", "x"),
+          h = geomAttr(e, "height", "y");
         return w > 0 && h > 0 ? { x0: x, y0: y, x1: x + w, y1: y + h } : null;
       }
       let bounds = null;
@@ -1467,6 +1722,7 @@
           if (rm) region = xformSegs(rectSegs(x, y, w, h, 0, 0), mul(m, rm));
         }
       }
+      const viewport = units === "objectBoundingBox" ? [0, 0, 1, 1] : vb;
       const paths = [],
         hidden = [];
       let eo = false,
@@ -1496,22 +1752,25 @@
         const rule = own["clip-rule"] || inheritedRule;
         const fill =
           own.fill && own.fill !== "inherit" ? own.fill : inheritedFill;
-        const parsedFillOpacity = parseFloat(own["fill-opacity"]);
-        const fillOpacity = isNaN(parsedFillOpacity)
-          ? inheritedFillOpacity
-          : clamp01(parsedFillOpacity);
-        let opacity = inheritedOpacity;
-        if (own.opacity !== undefined) {
-          const n = parseFloat(own.opacity);
-          if (!isNaN(n)) opacity *= clamp01(n);
-        }
+        const fillOpacity = opacityValue(
+          own["fill-opacity"],
+          inheritedFillOpacity,
+        );
+        let opacity = inheritedOpacity * opacityValue(own.opacity);
         if (tag === "use") {
           const h = hrefOf(node),
             target = h[0] === "#" ? ids[h.slice(1)] : null;
           if (target)
             visit(
               target,
-              mul(mm, [1, 0, 0, 1, numAttr(node, "x"), numAttr(node, "y")]),
+              mul(mm, [
+                1,
+                0,
+                0,
+                1,
+                geomAttr(node, "x", "x", 0, viewport),
+                geomAttr(node, "y", "y", 0, viewport),
+              ]),
               rule,
               opacity,
               fill,
@@ -1526,7 +1785,7 @@
             visit(child, mm, rule, opacity, fill, depth + 1, seen, fillOpacity);
           return;
         }
-        const shape = shapeSegs(node, tag);
+        const shape = shapeSegs(node, tag, viewport);
         if (!shape?.length) return;
         if (own["clip-path"] && own["clip-path"] !== "none") {
           warn.add(
@@ -1621,10 +1880,8 @@
       if (!segsU || !segsU.length) return;
       if (inh.visibility === "hidden" || inh.visibility === "collapse") return;
       const eo = (inh["fill-rule"] || "") === "evenodd";
-      const foRaw = parseFloat(inh["fill-opacity"]),
-        soRaw = parseFloat(inh["stroke-opacity"]);
-      const fo = clamp01(isNaN(foRaw) ? 1 : foRaw) * op,
-        so = clamp01(isNaN(soRaw) ? 1 : soRaw) * op;
+      const fo = opacityValue(inh["fill-opacity"]) * op,
+        so = opacityValue(inh["stroke-opacity"]) * op;
       const fillP =
         tag === "line"
           ? null
@@ -1633,7 +1890,11 @@
         inh.stroke === undefined ? "none" : inh.stroke,
         inh,
       );
-      const dev = xformSegs(segsU, m);
+      const dev = xformSegs(segsU, m),
+        shapeBase =
+          rectBackground?.element === e
+            ? { r: 255, g: 255, b: 255 }
+            : flattenBase;
       stats.shapes++;
       let fillDone = false,
         fillSolidText = null;
@@ -1641,17 +1902,12 @@
       if (fillP && fillP.c) {
         const a = clamp01(fillP.c.a * fo);
         if (a > 0) {
-          if (a < 1)
-            warn.add(
-              "Transparency was flattened (blended onto white) — plain EPS has no opacity.",
-            );
-          fillSolidText = setColor(blend(fillP.c, a));
+          if (a < 1) transparencyWarning(shapeBase);
+          fillSolidText = setColor(flatten(fillP.c, a, shapeBase));
         }
       } else if (fillP && fillP.grad) {
-        if (fo < 1)
-          warn.add(
-            "Transparency was flattened (blended onto white) — plain EPS has no opacity.",
-          );
+        if (fo < 1 || fillP.grad.stops.some((s) => s.a < 1))
+          transparencyWarning();
         emitGradient(fillP.grad, segsU, m, eo, fo);
         fillDone = true;
       }
@@ -1670,10 +1926,7 @@
         const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
         w *= scale;
         if (a > 0 && w > 0) {
-          if (a < 1)
-            warn.add(
-              "Transparency was flattened (blended onto white) — plain EPS has no opacity.",
-            );
+          if (a < 1) transparencyWarning(shapeBase);
           const cap =
             { butt: 0, round: 1, square: 2 }[inh["stroke-linecap"]] ?? 0;
           const join =
@@ -1681,7 +1934,7 @@
           let ml = parseFloat(inh["stroke-miterlimit"]);
           if (isNaN(ml) || ml < 1) ml = 4;
           const lines = [
-            setColor(blend(sc, a)),
+            setColor(flatten(sc, a, shapeBase)),
             f3(w) + " setlinewidth",
             cap + " setlinecap",
             join + " setlinejoin",
@@ -1774,11 +2027,7 @@
       for (const p of INHERIT)
         if (own[p] !== undefined && own[p] !== "inherit") inh[p] = own[p];
       const m = mul(st.m, parseTransform(e.getAttribute("transform")));
-      let op = st.op;
-      if (own.opacity !== undefined) {
-        const o = parseFloat(own.opacity);
-        if (!isNaN(o)) op *= clamp01(o);
-      }
+      let op = st.op * opacityValue(own.opacity);
 
       let clipped = false;
       const cpv = own["clip-path"],
@@ -1830,7 +2079,14 @@
           if (isRoot) walkChildren(e, s2);
           else
             walkChildren(e, {
-              m: mul(m, [1, 0, 0, 1, numAttr(e, "x"), numAttr(e, "y")]),
+              m: mul(m, [
+                1,
+                0,
+                0,
+                1,
+                geomAttr(e, "x", "x"),
+                geomAttr(e, "y", "y"),
+              ]),
               inh,
               op,
             });
@@ -1848,7 +2104,14 @@
           const h = hrefOf(e),
             t = h[0] === "#" ? ids[h.slice(1)] : null;
           if (!t) break;
-          const um = mul(m, [1, 0, 0, 1, numAttr(e, "x"), numAttr(e, "y")]);
+          const um = mul(m, [
+            1,
+            0,
+            0,
+            1,
+            geomAttr(e, "x", "x"),
+            geomAttr(e, "y", "y"),
+          ]);
           const s3 = { m: um, inh, op };
           if (t.localName === "symbol" || t.localName === "svg")
             walkChildren(t, s3);
@@ -1877,6 +2140,14 @@
       if (clipped) emit("grestore");
     }
 
+    const generatedBackground = resolveEpsBackground();
+    if (generatedBackground) {
+      emit(setColor(generatedBackground));
+      emit(
+        `newpath 0 0 moveto ${f3(W)} 0 lineto ${f3(W)} ${f3(H)} lineto 0 ${f3(H)} lineto closepath fill`,
+      );
+      stats.shapes++;
+    }
     const inh0 = {};
     walk(root, { m: BASE, inh: inh0, op: 1 }, true);
     if (!stats.shapes)
@@ -1921,7 +2192,7 @@
       "%%BeginPageSetup",
       "%%EndPageSetup",
       "gsave",
-      `newpath 0 0 moveto ${bbW} 0 lineto ${bbW} ${bbH} lineto 0 ${bbH} lineto closepath clip newpath`,
+      `newpath 0 0 moveto ${f3(W)} 0 lineto ${f3(W)} ${f3(H)} lineto 0 ${f3(H)} lineto closepath clip newpath`,
       "1 setflat",
     ];
     const tail = [
@@ -1937,6 +2208,15 @@
       W,
       H,
       vb,
+      background: epsBackground
+        ? {
+            r: epsBackground.r,
+            g: epsBackground.g,
+            b: epsBackground.b,
+            a: epsBackground.a ?? 1,
+            source: epsBackground.source,
+          }
+        : null,
       warnings: [...warn],
       stats,
     };
@@ -1945,9 +2225,20 @@
   /* ============================================================
    JPG preview (>= N px on the longest side, >= M bytes)
    ============================================================ */
-  function svgDataUrl(text, vb, pw, ph) {
+  function svgDataUrl(text, vb, pw, ph, clearBackground = false) {
     const doc = parseSvgText(text),
       r = doc.documentElement;
+    if (clearBackground) {
+      const style = r.getAttribute("style") || "";
+      r.setAttribute(
+        "style",
+        style +
+          (style && !style.trim().endsWith(";") ? ";" : "") +
+          "background:transparent !important;background-color:transparent !important;",
+      );
+      r.removeAttribute("background");
+      r.removeAttribute("background-color");
+    }
     r.setAttribute("viewBox", vb.join(" "));
     r.setAttribute("width", pw);
     r.setAttribute("height", ph);
@@ -1970,8 +2261,15 @@
         );
       i.src = src;
     });
-  async function renderCanvas(text, vb, pw, ph, background = "#ffffff") {
-    const img = await loadImg(svgDataUrl(text, vb, pw, ph));
+  async function renderCanvas(
+    text,
+    vb,
+    pw,
+    ph,
+    background = "#ffffff",
+    clearBackground = false,
+  ) {
+    const img = await loadImg(svgDataUrl(text, vb, pw, ph, clearBackground));
     const c = document.createElement("canvas");
     c.width = pw;
     c.height = ph;
@@ -2117,8 +2415,20 @@
     out.push("%%EndPreview");
     return out.join("\n") + "\n";
   }
-  function addEpsPreview(eps, canvas, info, minBytes) {
+  function addEpsPreview(
+    eps,
+    canvas,
+    info,
+    minBytes,
+    background = info.background,
+  ) {
     if (eps.length >= minBytes) return { eps, added: 0 };
+    const fill =
+      typeof background === "string"
+        ? background
+        : background
+          ? `rgb(${Math.round(background.r)},${Math.round(background.g)},${Math.round(background.b)})`
+          : "#fff";
     const aspect = info.W / info.H;
     let px = Math.ceil((minBytes - eps.length) / 2.046875) + 2000,
       res = eps,
@@ -2132,7 +2442,7 @@
       c.width = pw;
       c.height = ph;
       const x = c.getContext("2d");
-      x.fillStyle = "#fff";
+      x.fillStyle = fill;
       x.fillRect(0, 0, pw, ph);
       x.imageSmoothingQuality = "high";
       x.drawImage(canvas, 0, 0, pw, ph);
