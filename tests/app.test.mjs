@@ -908,39 +908,40 @@ test(
 );
 
 test(
-  "viewBox origin and aspect take precedence over conflicting root dimensions",
+  "viewBox dimensions take precedence and its origin normalizes to zero",
   { timeout: 30000 },
   async () => {
     const { page, context, errors } = await open();
     const result = await page.evaluate(() => {
       const source =
-        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="10,20,100,80"><path d="M10 20 L30 20 L30 30 L10 30 Z" fill="red"/><path d="M-200 -100 L500 300" fill="none" stroke="black"/></svg>';
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="10,20,100,80"><path d="M10 20 L30 20 L30 30 L10 30 Z" fill="red"/><path d="M10 20 L110 20 L110 100 L10 100 Z" fill="none" stroke="black"/><path d="M-200 -100 L500 300" fill="none" stroke="black"/></svg>';
       return {
         meta: VectorConverter.inspectSvg(source),
         output: VectorConverter.convertSvg(source, "viewport.svg", {}),
       };
     });
     assert.deepEqual(result.meta.vb, [10, 20, 100, 80]);
-    assert.deepEqual(result.meta.artboard, [10, 20, 100, 80]);
+    assert.deepEqual(result.meta.artboard, [0, 0, 100, 80]);
     assert.equal(result.meta.width, 100);
     assert.equal(result.meta.height, 80);
-    assert.deepEqual(result.output.artboard, [10, 20, 100, 80]);
+    assert.deepEqual(result.output.artboard, [0, 0, 100, 80]);
     assert.equal(result.output.artboardSource, "viewBox");
     assert.equal(result.output.W, 100);
     assert.equal(result.output.H, 80);
-    assert.equal(epsBox(result.output.eps), "10 20 110 100");
-    assert.equal(epsBox(result.output.eps, "HiResBoundingBox"), "10 20 110 100");
-    assert.equal(epsBox(result.output.eps, "PageBoundingBox"), "10 20 110 100");
-    assert(result.output.eps.includes(artboardClip(10, 20, 100, 80)));
-    assert.match(result.output.eps, /10 100 moveto\n30 100 lineto\n30 90 lineto\n10 90 lineto/);
-    assert.match(result.output.eps, /-200 220 moveto\n500 -180 lineto/);
+    assert.equal(epsBox(result.output.eps), "0 0 100 80");
+    assert.equal(epsBox(result.output.eps, "HiResBoundingBox"), "0 0 100 80");
+    assert.equal(epsBox(result.output.eps, "PageBoundingBox"), "0 0 100 80");
+    assert(result.output.eps.includes(artboardClip(0, 0, 100, 80)));
+    assert.match(result.output.eps, /0 80 moveto\n20 80 lineto\n20 70 lineto\n0 70 lineto/);
+    assert.match(result.output.eps, /0 80 moveto\n100 80 lineto\n100 0 lineto\n0 0 lineto/);
+    assert.match(result.output.eps, /-210 200 moveto\n490 -200 lineto/);
     assert.deepEqual(errors, []);
     await context.close();
   },
 );
 
 test(
-  "a painted background rectangle defines missing SVG dimensions and its origin",
+  "a painted background rectangle defines missing SVG dimensions and normalizes its origin",
   { timeout: 30000 },
   async () => {
     const { page, context, errors } = await open();
@@ -958,12 +959,12 @@ test(
     });
     assert.deepEqual(result.meta.vb, [15, 25, 90, 60]);
     assert.equal(result.meta.artboardSource, "background");
-    assert.deepEqual(result.output.artboard, [15, 25, 90, 60]);
-    assert.equal(epsBox(result.output.eps), "15 25 105 85");
-    assert.equal(epsBox(result.output.eps, "HiResBoundingBox"), "15 25 105 85");
-    assert(result.output.eps.includes(artboardClip(15, 25, 90, 60)));
+    assert.deepEqual(result.output.artboard, [0, 0, 90, 60]);
+    assert.equal(epsBox(result.output.eps), "0 0 90 60");
+    assert.equal(epsBox(result.output.eps, "HiResBoundingBox"), "0 0 90 60");
+    assert(result.output.eps.includes(artboardClip(0, 0, 90, 60)));
     assert.equal(result.output.background.source, "rect");
-    assert.match(result.output.eps, /15 85 moveto\n105 85 lineto\n105 25 lineto\n15 25 lineto/);
+    assert.match(result.output.eps, /0 60 moveto\n90 60 lineto\n90 0 lineto\n0 0 lineto/);
     assert.deepEqual(result.corner, [0, 0, 0, 255]);
     assert.deepEqual(errors, []);
     await context.close();
@@ -1001,8 +1002,8 @@ test(
     assert.equal(epsBox(result.partial.eps), "0 0 120 60");
     assert.deepEqual(result.styled.artboard, [0, 0, 144, 72]);
     assert.equal(epsBox(result.styled.eps), "0 0 144 72");
-    assert.deepEqual(result.outline.artboard, [5, 7, 40, 30]);
-    assert.equal(epsBox(result.outline.eps), "5 7 45 37");
+    assert.deepEqual(result.outline.artboard, [0, 0, 40, 30]);
+    assert.equal(epsBox(result.outline.eps), "0 0 40 30");
     assert.equal(result.outline.background, null);
     assert.deepEqual(errors, []);
     await context.close();
@@ -1010,7 +1011,7 @@ test(
 );
 
 test(
-  "fractional and negative artboards retain exact high-resolution bounds and clip coordinates",
+  "fractional and negative viewBox origins normalize to exact zero-origin EPS bounds",
   { timeout: 30000 },
   async () => {
     const { page, context, errors } = await open();
@@ -1024,14 +1025,14 @@ test(
         tiny: VectorConverter.convertSvg(tiny, "tiny.svg", {}),
       };
     });
-    assert.equal(epsBox(result.normal.eps), "-11 5 91 86");
-    assert.equal(epsBox(result.normal.eps, "HiResBoundingBox"), "-10.25 5.125 90.25 85.375");
-    assert.equal(epsBox(result.normal.eps, "PageBoundingBox"), "-11 5 91 86");
-    assert(result.normal.eps.includes(artboardClip(-10.25, 5.125, 100.5, 80.25)));
-    assert.match(result.normal.eps, /-10\.25 85\.375 moveto\n90\.25 5\.125 lineto/);
-    assert.equal(epsBox(result.tiny.eps), "0 0 1 1");
-    assert.equal(epsBox(result.tiny.eps, "HiResBoundingBox"), "0.0001 0.0002 0.0004 0.0006");
-    assert(result.tiny.eps.includes(artboardClip(0.0001, 0.0002, 0.0003, 0.0004)));
+    assert.equal(epsBox(result.normal.eps), "0 0 100.5 80.25");
+    assert.equal(epsBox(result.normal.eps, "HiResBoundingBox"), "0 0 100.5 80.25");
+    assert.equal(epsBox(result.normal.eps, "PageBoundingBox"), "0 0 100.5 80.25");
+    assert(result.normal.eps.includes(artboardClip(0, 0, 100.5, 80.25)));
+    assert.match(result.normal.eps, /0 80\.25 moveto\n100\.5 0 lineto/);
+    assert.equal(epsBox(result.tiny.eps), "0 0 0.0003 0.0004");
+    assert.equal(epsBox(result.tiny.eps, "HiResBoundingBox"), "0 0 0.0003 0.0004");
+    assert(result.tiny.eps.includes(artboardClip(0, 0, 0.0003, 0.0004)));
     assert.deepEqual(errors, []);
     await context.close();
   },
@@ -1048,18 +1049,76 @@ test(
       return VectorConverter.convertSvg(source, "nested.svg", { targetLong: 200 });
     });
     assert.deepEqual(result.vb, [10, 20, 100, 50]);
-    assert.deepEqual(result.artboard, [10, 20, 200, 100]);
+    assert.deepEqual(result.artboard, [0, 0, 200, 100]);
     assert.equal(result.W, 200);
     assert.equal(result.H, 100);
-    assert.equal(epsBox(result.eps), "10 20 210 120");
-    assert.equal(epsBox(result.eps, "HiResBoundingBox"), "10 20 210 120");
-    assert(result.eps.includes(artboardClip(10, 20, 200, 100)));
+    assert.equal(epsBox(result.eps), "0 0 200 100");
+    assert.equal(epsBox(result.eps, "HiResBoundingBox"), "0 0 200 100");
+    assert(result.eps.includes(artboardClip(0, 0, 200, 100)));
     assert.equal(result.stats.clips, 1);
     assert.equal(psCount(result.eps, "clip"), 1);
     assert.equal(psCount(result.eps, "gsave"), 2);
     assert.equal(psCount(result.eps, "grestore"), 2);
-    assert.match(result.eps, /10 120 moveto\n60 120 lineto\n60 70 lineto\n10 70 lineto\nclosepath\nclip/);
-    assert.match(result.eps, /-210 360 moveto\n390 -240 lineto/);
+    assert.match(result.eps, /0 100 moveto\n50 100 lineto\n50 50 lineto\n0 50 lineto\nclosepath\nclip/);
+    assert.match(result.eps, /-220 340 moveto\n380 -260 lineto/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "the master EPS clip stays active through every group and the final bottom-right band",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const output = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="150" viewBox="100 200 400 300" overflow="visible" style="background:#fff"><defs><clipPath id="upper"><rect x="100" y="200" width="200" height="150"/></clipPath><linearGradient id="fade"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><g clip-path="url(#upper)"><path d="M80 180 L550 180 L550 520 L80 520 Z" fill="url(#fade)" stroke="black"/></g><g><path d="M100 300 L500 300 L500 400 L100 400 Z" fill="blue"/></g><g><path d="M100 450 L650 450 L650 700 L100 700 Z" fill="red" stroke="black" stroke-width="2"/></g></svg>';
+      return VectorConverter.convertSvg(source, "layers.svg", {});
+    });
+    const master = "0 0 moveto 400 0 rlineto 0 300 rlineto -400 0 rlineto closepath clip newpath",
+      lines = output.eps.split("\n"),
+      masterIndex = lines.indexOf(master),
+      lastPath = "newpath\n0 50 moveto\n550 50 lineto\n550 -200 lineto\n0 -200 lineto\nclosepath";
+    assert.deepEqual(output.artboard, [0, 0, 400, 300]);
+    assert.equal(epsBox(output.eps), "0 0 400 300");
+    assert.equal(epsBox(output.eps, "HiResBoundingBox"), "0 0 400 300");
+    assert.equal(lines.filter((line) => line === master).length, 1);
+    assert.equal(lines[masterIndex - 1], "gsave");
+    assert.equal(output.eps.split(lastPath).length - 1, 2);
+    assert.equal(output.stats.clips, 1);
+    assert.equal(output.stats.gradients, 1);
+
+    let depth = 0,
+      active = false,
+      closedAt = -1;
+    const paints = [];
+    lines.forEach((line, index) => {
+      if (line === "gsave") depth++;
+      if (line === master) {
+        assert.equal(depth, 1);
+        active = true;
+      }
+      if (/\b(?:fill|eofill|stroke)$/.test(line)) {
+        assert(active, `paint at line ${index} is outside the master clip`);
+        assert.equal(closedAt, -1, `paint at line ${index} follows master grestore`);
+        assert(depth >= 1);
+        paints.push({ index, depth, operator: line.match(/\b(?:fill|eofill|stroke)$/)[0] });
+      }
+      if (line === "grestore") {
+        if (depth === 1 && active) closedAt = index;
+        depth--;
+        assert(depth >= 0);
+      }
+    });
+    assert.equal(depth, 0);
+    assert(closedAt > paints[paints.length - 1].index);
+    assert.equal(lines[closedAt + 1], "showpage");
+    assert.deepEqual(paints.slice(-2).map((paint) => [paint.operator, paint.depth]), [
+      ["fill", 1],
+      ["stroke", 1],
+    ]);
+    assert.equal(psCount(output.eps, "gsave"), psCount(output.eps, "grestore"));
     assert.deepEqual(errors, []);
     await context.close();
   },
