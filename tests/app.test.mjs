@@ -94,6 +94,19 @@ async function upload(page, entries) {
 const simple =
   '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" fill="#ff0000"/></svg>';
 
+function epsBox(eps, name = "BoundingBox") {
+  return eps
+    .split("\n")
+    .find((line) => line.startsWith(`%%${name}:`))
+    ?.slice(name.length + 4);
+}
+function artboardClip(x, y, w, h) {
+  return `gsave\n${x} ${y} moveto ${w} 0 rlineto 0 ${h} rlineto -${w} 0 rlineto closepath clip newpath\n1 setflat`;
+}
+function psCount(eps, operator) {
+  return eps.split("\n").filter((line) => line === operator).length;
+}
+
 test(
   "workspace loads with local sample, no external requests, and working navigation",
   { timeout: 30000 },
@@ -145,7 +158,7 @@ test(
     await page.click("#resetCode");
     await page.waitForFunction(
       () =>
-        document.querySelector("#artDimensions").textContent === "400 × 400 px",
+        document.querySelector("#artDimensions").textContent === "320 × 320 px",
     );
     assert.equal(await text(page, "#editorSub"), "Sample artwork");
     await page.click("#previewTab");
@@ -853,6 +866,200 @@ test(
       source: "setting",
     });
     assert.deepEqual(call.corner, [0, 0, 0, 0]);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "EPS artboard clips overflowing editable vectors without expanding its bounds",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const base =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" overflow="visible"><rect width="120" height="80" fill="white"/>';
+      const overflow =
+        '<path d="M-40 -20 L180 120 C220 140 240 160 260 180 Z" fill="red" stroke="blue" stroke-width="2"/>';
+      return {
+        plain: VectorConverter.convertSvg(base + "</svg>", "plain.svg", {}),
+        overflow: VectorConverter.convertSvg(base + overflow + "</svg>", "overflow.svg", {}),
+      };
+    });
+    for (const output of [result.plain, result.overflow]) {
+      assert.equal(epsBox(output.eps), "0 0 120 80");
+      assert.equal(epsBox(output.eps, "HiResBoundingBox"), "0 0 120 80");
+      assert.equal(epsBox(output.eps, "PageBoundingBox"), "0 0 120 80");
+      assert(output.eps.includes(artboardClip(0, 0, 120, 80)));
+      assert.match(output.eps, /grestore\nshowpage\n%%PageTrailer\n%%Trailer\n%%EOF/);
+      assert.equal(psCount(output.eps, "gsave"), psCount(output.eps, "grestore"));
+      assert.doesNotMatch(output.eps, /\b(?:image|colorimage|imagemask)\b/);
+    }
+    assert.deepEqual(result.overflow.artboard, [0, 0, 120, 80]);
+    assert.equal(result.overflow.artboardSource, "dimensions");
+    assert.match(result.overflow.eps, /-40 100 moveto\n180 -40 lineto/);
+    assert.match(result.overflow.eps, /curveto/);
+    assert.match(result.overflow.eps, /\nfill\n/);
+    assert.match(result.overflow.eps, /\nstroke\n/);
+    assert.equal(result.overflow.stats.shapes, 2);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "viewBox origin and aspect take precedence over conflicting root dimensions",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="10,20,100,80"><path d="M10 20 L30 20 L30 30 L10 30 Z" fill="red"/><path d="M-200 -100 L500 300" fill="none" stroke="black"/></svg>';
+      return {
+        meta: VectorConverter.inspectSvg(source),
+        output: VectorConverter.convertSvg(source, "viewport.svg", {}),
+      };
+    });
+    assert.deepEqual(result.meta.vb, [10, 20, 100, 80]);
+    assert.deepEqual(result.meta.artboard, [10, 20, 100, 80]);
+    assert.equal(result.meta.width, 100);
+    assert.equal(result.meta.height, 80);
+    assert.deepEqual(result.output.artboard, [10, 20, 100, 80]);
+    assert.equal(result.output.artboardSource, "viewBox");
+    assert.equal(result.output.W, 100);
+    assert.equal(result.output.H, 80);
+    assert.equal(epsBox(result.output.eps), "10 20 110 100");
+    assert.equal(epsBox(result.output.eps, "HiResBoundingBox"), "10 20 110 100");
+    assert.equal(epsBox(result.output.eps, "PageBoundingBox"), "10 20 110 100");
+    assert(result.output.eps.includes(artboardClip(10, 20, 100, 80)));
+    assert.match(result.output.eps, /10 100 moveto\n30 100 lineto\n30 90 lineto\n10 90 lineto/);
+    assert.match(result.output.eps, /-200 220 moveto\n500 -180 lineto/);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "a painted background rectangle defines missing SVG dimensions and its origin",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(async () => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg"><defs><rect width="900" height="900" fill="red"/></defs><rect width="500" height="500" display="none"/><g><rect x="15" y="25" width="90" height="60" fill="#000"/></g><path d="M-500 -500 L900 900" stroke="white" fill="none"/></svg>';
+      const meta = VectorConverter.inspectSvg(source),
+        output = VectorConverter.convertSvg(source, "background.svg", {}),
+        canvas = await VectorConverter.renderCanvas(source, meta.vb, 90, 60, null);
+      return {
+        meta,
+        output,
+        corner: [...canvas.getContext("2d").getImageData(0, 0, 1, 1).data],
+      };
+    });
+    assert.deepEqual(result.meta.vb, [15, 25, 90, 60]);
+    assert.equal(result.meta.artboardSource, "background");
+    assert.deepEqual(result.output.artboard, [15, 25, 90, 60]);
+    assert.equal(epsBox(result.output.eps), "15 25 105 85");
+    assert.equal(epsBox(result.output.eps, "HiResBoundingBox"), "15 25 105 85");
+    assert(result.output.eps.includes(artboardClip(15, 25, 90, 60)));
+    assert.equal(result.output.background.source, "rect");
+    assert.match(result.output.eps, /15 85 moveto\n105 85 lineto\n105 25 lineto\n15 25 lineto/);
+    assert.deepEqual(result.corner, [0, 0, 0, 255]);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "root dimensions and defaults are not replaced by smaller or later artwork",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const path = '<path d="M-1000 -1000 L1000 1000" fill="none" stroke="black"/>';
+      const explicit =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect x="10" y="10" width="20" height="20" fill="black"/>' + path + "</svg>";
+      const noCanvas = '<svg xmlns="http://www.w3.org/2000/svg">' + path + '<rect x="10" y="10" width="20" height="20" fill="black"/></svg>';
+      const partial = '<svg xmlns="http://www.w3.org/2000/svg" width="120"><rect width="90" height="60" fill="black"/></svg>';
+      const styled = '<svg xmlns="http://www.w3.org/2000/svg" style="width:2in;height:1in"><rect width="144" height="72" fill="black"/></svg>';
+      const outline = '<svg xmlns="http://www.w3.org/2000/svg"><rect x="5" y="7" width="40" height="30" fill="none" stroke="black"/></svg>';
+      return {
+        explicit: VectorConverter.convertSvg(explicit, "explicit.svg", {}),
+        noCanvas: VectorConverter.convertSvg(noCanvas, "default.svg", {}),
+        partial: VectorConverter.convertSvg(partial, "partial.svg", {}),
+        styled: VectorConverter.convertSvg(styled, "styled.svg", {}),
+        outline: VectorConverter.convertSvg(outline, "outline.svg", {}),
+      };
+    });
+    assert.deepEqual(result.explicit.artboard, [0, 0, 120, 80]);
+    assert.equal(result.explicit.background, null);
+    assert.equal(epsBox(result.explicit.eps), "0 0 120 80");
+    assert.deepEqual(result.noCanvas.artboard, [0, 0, 300, 150]);
+    assert.equal(result.noCanvas.artboardSource, "default");
+    assert.equal(epsBox(result.noCanvas.eps), "0 0 300 150");
+    assert.deepEqual(result.partial.artboard, [0, 0, 120, 60]);
+    assert.equal(epsBox(result.partial.eps), "0 0 120 60");
+    assert.deepEqual(result.styled.artboard, [0, 0, 144, 72]);
+    assert.equal(epsBox(result.styled.eps), "0 0 144 72");
+    assert.deepEqual(result.outline.artboard, [5, 7, 40, 30]);
+    assert.equal(epsBox(result.outline.eps), "5 7 45 37");
+    assert.equal(result.outline.background, null);
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "fractional and negative artboards retain exact high-resolution bounds and clip coordinates",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10.25 5.125 100.5 80.25"><path d="M-10.25 5.125 L90.25 85.375" fill="none" stroke="red"/></svg>';
+      const tiny =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.0001 0.0002 0.0003 0.0004"><path d="M0.0001 0.0002 L0.0004 0.0006" fill="none" stroke="red"/></svg>';
+      return {
+        normal: VectorConverter.convertSvg(source, "fractional.svg", {}),
+        tiny: VectorConverter.convertSvg(tiny, "tiny.svg", {}),
+      };
+    });
+    assert.equal(epsBox(result.normal.eps), "-11 5 91 86");
+    assert.equal(epsBox(result.normal.eps, "HiResBoundingBox"), "-10.25 5.125 90.25 85.375");
+    assert.equal(epsBox(result.normal.eps, "PageBoundingBox"), "-11 5 91 86");
+    assert(result.normal.eps.includes(artboardClip(-10.25, 5.125, 100.5, 80.25)));
+    assert.match(result.normal.eps, /-10\.25 85\.375 moveto\n90\.25 5\.125 lineto/);
+    assert.equal(epsBox(result.tiny.eps), "0 0 1 1");
+    assert.equal(epsBox(result.tiny.eps, "HiResBoundingBox"), "0.0001 0.0002 0.0004 0.0006");
+    assert(result.tiny.eps.includes(artboardClip(0.0001, 0.0002, 0.0003, 0.0004)));
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+test(
+  "SVG clipping paths and explicit EPS sizing stay nested inside the artboard clip",
+  { timeout: 30000 },
+  async () => {
+    const { page, context, errors } = await open();
+    const result = await page.evaluate(() => {
+      const source =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 20 100 50"><defs><clipPath id="cut"><rect x="10" y="20" width="25" height="25"/></clipPath></defs><g clip-path="url(#cut)"><path d="M-100 -100 L200 200 Z" fill="red"/></g></svg>';
+      return VectorConverter.convertSvg(source, "nested.svg", { targetLong: 200 });
+    });
+    assert.deepEqual(result.vb, [10, 20, 100, 50]);
+    assert.deepEqual(result.artboard, [10, 20, 200, 100]);
+    assert.equal(result.W, 200);
+    assert.equal(result.H, 100);
+    assert.equal(epsBox(result.eps), "10 20 210 120");
+    assert.equal(epsBox(result.eps, "HiResBoundingBox"), "10 20 210 120");
+    assert(result.eps.includes(artboardClip(10, 20, 200, 100)));
+    assert.equal(result.stats.clips, 1);
+    assert.equal(psCount(result.eps, "clip"), 1);
+    assert.equal(psCount(result.eps, "gsave"), 2);
+    assert.equal(psCount(result.eps, "grestore"), 2);
+    assert.match(result.eps, /10 120 moveto\n60 120 lineto\n60 70 lineto\n10 70 lineto\nclosepath\nclip/);
+    assert.match(result.eps, /-210 360 moveto\n390 -240 lineto/);
     assert.deepEqual(errors, []);
     await context.close();
   },
